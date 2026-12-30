@@ -1,0 +1,28 @@
+# Secrets and local settings
+.env
+.env.*
+!.env.example
+
+# React / Node
+node_modules/
+dist/
+coverage/
+.vite/
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Downloaded or generated data
+data/raw/
+data/processed/
+
+# Logs and operating-system files
+*.log
+.DS_Store
+Thumbs.db
