@@ -485,3 +485,65 @@
     gap: 4px;
   }
 }
+
+.hazard-state {
+  align-items: stretch;
+  justify-content: center;
+  padding: 8px 0;
+  text-align: left;
+}
+
+.hazard-list {
+  width: 100%;
+  display: grid;
+  gap: 4px;
+}
+
+.hazard-row {
+  padding: 4px 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: #f7faf7;
+  border-radius: 4px;
+}
+
+.hazard-location {
+  min-width: 0;
+  display: grid;
+}
+
+.hazard-county {
+  overflow: hidden;
+  color: var(--storm-ink);
+  font-size: 11px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hazard-peril {
+  overflow: hidden;
+  color: var(--storm-muted);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hazard-score {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  flex: 0 0 auto;
+  color: var(--storm-amber);
+}
+
+.hazard-score strong {
+  font-size: 14px;
+}
+
+.hazard-score small {
+  color: var(--storm-muted);
+  font-size: 9px;
+}

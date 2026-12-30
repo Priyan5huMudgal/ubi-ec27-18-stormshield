@@ -70,3 +70,48 @@ def portfolio_summary():
         "property_count": property_count,
         "total_insured_usd": total_insured_usd,
     }
+@app.get("/api/hazards/top-counties")
+def top_hazard_counties():
+    try:
+        with connect_to_database() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT
+                        c.county_fips,
+                        c.county_name,
+                        c.state_name,
+                        h.peril,
+                        h.hazard_score,
+                        h.event_count
+                    FROM hazard_scores AS h
+                    JOIN counties AS c
+                        ON c.county_fips = h.county_fips
+                    ORDER BY
+                        h.hazard_score DESC,
+                        h.event_count DESC,
+                        c.state_name,
+                        c.county_name
+                    LIMIT 5
+                    """
+                )
+                rows = cursor.fetchall()
+    except Exception as error:
+        raise HTTPException(
+            status_code=503,
+            detail="Could not read hazard scores from the database",
+        ) from error
+
+    return {
+        "items": [
+            {
+                "county_fips": row[0].strip(),
+                "county_name": row[1],
+                "state_name": row[2],
+                "peril": row[3],
+                "hazard_score": float(row[4]),
+                "event_count": row[5],
+            }
+            for row in rows
+        ]
+    }

@@ -6,6 +6,10 @@ function App() {
   const [summaryLoading, setSummaryLoading] = useState(true);
   const [summaryError, setSummaryError] = useState("");
 
+  const [hazards, setHazards] = useState([]);
+  const [hazardsLoading, setHazardsLoading] = useState(true);
+  const [hazardsError, setHazardsError] = useState("");
+
   useEffect(() => {
     const controller = new AbortController();
 
@@ -20,8 +24,7 @@ function App() {
           throw new Error(`Request failed: ${response.status}`);
         }
 
-        const data = await response.json();
-        setSummary(data);
+        setSummary(await response.json());
       } catch (error) {
         if (error.name !== "AbortError") {
           setSummaryError("Portfolio summary could not be loaded.");
@@ -34,6 +37,37 @@ function App() {
     }
 
     loadSummary();
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    async function loadHazards() {
+      try {
+        const response = await fetch(
+          "http://127.0.0.1:8000/api/hazards/top-counties",
+          { signal: controller.signal }
+        );
+
+        if (!response.ok) {
+          throw new Error(`Request failed: ${response.status}`);
+        }
+
+        const data = await response.json();
+        setHazards(data.items);
+      } catch (error) {
+        if (error.name !== "AbortError") {
+          setHazardsError("County hazard scores could not be loaded.");
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setHazardsLoading(false);
+        }
+      }
+    }
+
+    loadHazards();
     return () => controller.abort();
   }, []);
 
@@ -152,15 +186,39 @@ function App() {
                   !
                 </span>
               </div>
-              <div className="empty-state">
-                <span className="empty-rule" aria-hidden="true" />
-                <p>County risk signals will appear here</p>
-                <span className="empty-detail">
-                  No high-risk locations to show
-                </span>
+
+              <div className="empty-state hazard-state" aria-live="polite">
+                {hazardsLoading ? (
+                  <p>Loading county hazard scores...</p>
+                ) : hazardsError ? (
+                  <p>{hazardsError}</p>
+                ) : hazards.length === 0 ? (
+                  <p>No hazard scores found.</p>
+                ) : (
+                  <div className="hazard-list">
+                    {hazards.map((hazard) => (
+                      <div
+                        className="hazard-row"
+                        key={`${hazard.county_fips}-${hazard.peril}`}
+                      >
+                        <div className="hazard-location">
+                          <span className="hazard-county">
+                            {hazard.county_name}, {hazard.state_name}
+                          </span>
+                          <span className="hazard-peril">{hazard.peril}</span>
+                        </div>
+                        <div className="hazard-score">
+                          <strong>{hazard.hazard_score.toFixed(1)}</strong>
+                          <small>score</small>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
+
               <div className="panel-footnote">
-                Counties flagged <span>&mdash;</span>
+                County-peril results shown <span>{hazards.length || "—"}</span>
               </div>
             </article>
           </section>
