@@ -1,16 +1,16 @@
-\# StormShield Demonstration Underwriting Guidelines
+# StormShield Demonstration Underwriting Guidelines
 
 
 
-\*\*Status:\*\* Synthetic demo guidance  
+Status: Synthetic demo guidance
 
-\*\*Source:\*\* Student-created for this assignment  
+Source: Student-created for this assignment
 
-\*\*Not company policy:\*\* No insurer underwriting guidelines were provided or used.
+Not company policy: No insurer underwriting guidelines were provided or used.
 
 
 
-\## Purpose
+## Purpose
 
 
 
@@ -18,7 +18,7 @@ This document describes how the StormShield demonstration handles renewal review
 
 
 
-\## Hazard score interpretation
+## Hazard score interpretation
 
 
 
@@ -26,7 +26,7 @@ The project hazard score is a relative score derived from historical NOAA storm-
 
 
 
-\## Review rules
+## Review rules
 
 
 
@@ -38,39 +38,31 @@ The project hazard score is a relative score derived from historical NOAA storm-
 
 
 
-\## Senior approval
+## Senior approval
 
 
 
-\- Every demo renewal recommendation remains pending until a senior reviewer records a decision.
-
-\- The reviewer should see the renewal details, insured value, relevant county hazard scores, NOAA data period, and the guideline section used.
-
-\- The AI may summarize evidence and identify questions for review. It must not make the final underwriting decision or change the premium.
-
-\- The interface must identify portfolio, renewal, and policy information as synthetic demo data.
+* Every demo renewal recommendation remains pending until a senior reviewer records a decision.
+* The reviewer should see the renewal details, insured value, relevant county hazard scores, NOAA data period, and the guideline section used.
+* The AI may summarize evidence and identify questions for review. It must not make the final underwriting decision or change the premium.
+* The interface must identify portfolio, renewal, and policy information as synthetic demo data.
 
 
 
-\## Limitations
+## Limitations
 
 
 
-\- The portfolio and renewal records are synthetic demo data.
-
-\- Hazard scores summarize historical NOAA storm events and do not predict future losses.
-
-\- This document contains no approved rules for pricing, accepting, or declining insurance.
-
-\- These guidelines are not company policy and must not be presented as such.
-
-\- Recommendations should cite the relevant guideline section.
-
-\- A human senior reviewer makes the final decision.
+* The portfolio and renewal records are synthetic demo data.
+* Hazard scores summarize historical NOAA storm events and do not predict future losses.
+* This document contains no approved rules for pricing, accepting, or declining insurance.
+* These guidelines are not company policy and must not be presented as such.
+* Recommendations should cite the relevant guideline section.
+* A human senior reviewer makes the final decision.
 
 
 
-\## Revision history
+## Revision history
 
 
 

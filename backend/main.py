@@ -1,3 +1,7 @@
+from fastapi import FastAPI, HTTPException, Query
+from pgvector.psycopg import register_vector
+from sentence_transformers import SentenceTransformer
+
 import os
 from pathlib import Path
 
@@ -10,6 +14,19 @@ project_root = Path(__file__).resolve().parents[1]
 load_dotenv(project_root / ".env")
 
 app = FastAPI(title="StormShield API")
+
+_embedding_model = None
+
+
+def get_embedding_model():
+    global _embedding_model
+
+    if _embedding_model is None:
+        _embedding_model = SentenceTransformer(
+            "sentence-transformers/all-MiniLM-L6-v2"
+        )
+
+    return _embedding_model
 
 app.add_middleware(
     CORSMiddleware,
@@ -155,6 +172,54 @@ def upcoming_renewals():
                 "renewal_date": row[4].isoformat(),
                 "sum_insured_usd": float(row[5]),
                 "workflow_status": row[6],
+            }
+            for row in rows
+        ]
+    }
+
+@app.get("/api/guidelines/search")
+def search_guidelines(
+    q: str = Query(..., min_length=3, max_length=1000),
+):
+    try:
+        query_embedding = get_embedding_model().encode(
+            q,
+            normalize_embeddings=True,
+        )
+
+        with connect_to_database() as connection:
+            register_vector(connection)
+
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT
+                        source_document,
+                        section_title,
+                        chunk_index,
+                        content,
+                        1 - (embedding <=> %s) AS similarity_score
+                    FROM guideline_chunks
+                    ORDER BY embedding <=> %s
+                    LIMIT 3
+                    """,
+                    (query_embedding, query_embedding),
+                )
+                rows = cursor.fetchall()
+    except Exception as error:
+        raise HTTPException(
+            status_code=503,
+            detail="Could not search the guideline document",
+        ) from error
+
+    return {
+        "items": [
+            {
+                "source_document": row[0],
+                "section_title": row[1],
+                "chunk_index": row[2],
+                "content": row[3],
+                "similarity_score": float(row[4]),
             }
             for row in rows
         ]

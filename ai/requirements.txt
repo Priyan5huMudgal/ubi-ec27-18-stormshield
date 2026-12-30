@@ -1,0 +1,5 @@
+sentence-transformers
+pgvector
+psycopg[binary]
+python-dotenv
+langgraph
