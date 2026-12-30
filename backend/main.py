@@ -115,3 +115,47 @@ def top_hazard_counties():
             for row in rows
         ]
     }
+@app.get("/api/renewals/upcoming")
+def upcoming_renewals():
+    try:
+        with connect_to_database() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT
+                        r.renewal_id,
+                        r.property_id,
+                        c.county_name,
+                        c.state_name,
+                        r.renewal_date,
+                        r.sum_insured_usd,
+                        r.workflow_status
+                    FROM renewals AS r
+                    JOIN counties AS c
+                        ON c.county_fips = r.county_fips
+                    WHERE r.renewal_date >= CURRENT_DATE
+                    ORDER BY r.renewal_date, r.renewal_id
+                    LIMIT 5
+                    """
+                )
+                rows = cursor.fetchall()
+    except Exception as error:
+        raise HTTPException(
+            status_code=503,
+            detail="Could not read upcoming renewals from the database",
+        ) from error
+
+    return {
+        "items": [
+            {
+                "renewal_id": row[0],
+                "property_id": row[1],
+                "county_name": row[2],
+                "state_name": row[3],
+                "renewal_date": row[4].isoformat(),
+                "sum_insured_usd": float(row[5]),
+                "workflow_status": row[6],
+            }
+            for row in rows
+        ]
+    }
