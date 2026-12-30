@@ -10,6 +10,10 @@ function App() {
   const [hazardsLoading, setHazardsLoading] = useState(true);
   const [hazardsError, setHazardsError] = useState("");
 
+  const [renewals, setRenewals] = useState([]);
+  const [renewalsLoading, setRenewalsLoading] = useState(true);
+  const [renewalsError, setRenewalsError] = useState("");
+
   useEffect(() => {
     const controller = new AbortController();
 
@@ -68,6 +72,37 @@ function App() {
     }
 
     loadHazards();
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    async function loadUpcomingRenewals() {
+      try {
+        const response = await fetch(
+          "http://127.0.0.1:8000/api/renewals/upcoming",
+          { signal: controller.signal }
+        );
+
+        if (!response.ok) {
+          throw new Error(`Request failed: ${response.status}`);
+        }
+
+        const data = await response.json();
+        setRenewals(data.items);
+      } catch (error) {
+        if (error.name !== "AbortError") {
+          setRenewalsError("Upcoming renewals could not be loaded.");
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setRenewalsLoading(false);
+        }
+      }
+    }
+
+    loadUpcomingRenewals();
     return () => controller.abort();
   }, []);
 
@@ -225,28 +260,61 @@ function App() {
 
           <section
             className="activity-section"
+            id="renewal-reviews"
             aria-labelledby="activity-title"
           >
             <div className="activity-heading">
               <div>
-                <p className="eyebrow">What needs attention</p>
-                <h2 id="activity-title">Recent renewal activity</h2>
+                <p className="eyebrow">Renewal schedule</p>
+                <h2 id="activity-title">Upcoming renewals</h2>
               </div>
               <a className="text-link" href="#renewal-reviews">
                 View all reviews <span aria-hidden="true">&rarr;</span>
               </a>
             </div>
-            <div className="activity-empty">
-              <span className="activity-icon" aria-hidden="true">
-                &#8599;
-              </span>
-              <div>
-                <h3>No renewal activity yet</h3>
-                <p>New and upcoming renewal reviews will show here.</p>
-              </div>
-              <span className="activity-count" aria-label="0 recent renewals">
-                00
-              </span>
+
+            <div className="renewal-list" aria-live="polite">
+              {renewalsLoading ? (
+                <p className="renewal-message">Loading upcoming renewals...</p>
+              ) : renewalsError ? (
+                <p className="renewal-message">{renewalsError}</p>
+              ) : renewals.length === 0 ? (
+                <p className="renewal-message">No upcoming renewals.</p>
+              ) : (
+                renewals.map((renewal) => (
+                  <article
+                    className="renewal-row"
+                    key={renewal.renewal_id}
+                  >
+                    <span className="activity-icon" aria-hidden="true">
+                      R
+                    </span>
+                    <div className="renewal-details">
+                      <h3>
+                        {renewal.county_name}, {renewal.state_name}
+                      </h3>
+                      <p>
+                        Due{" "}
+                        {new Date(
+                          `${renewal.renewal_date}T00:00:00`
+                        ).toLocaleDateString("en-US", {
+                          month: "short",
+                          day: "numeric",
+                          year: "numeric",
+                        })}{" "}
+                        &middot; {renewal.workflow_status.replaceAll("_", " ")}
+                      </p>
+                    </div>
+                    <span className="renewal-value">
+                      {new Intl.NumberFormat("en-US", {
+                        style: "currency",
+                        currency: "USD",
+                        maximumFractionDigits: 0,
+                      }).format(renewal.sum_insured_usd)}
+                    </span>
+                  </article>
+                ))
+              )}
             </div>
           </section>
 

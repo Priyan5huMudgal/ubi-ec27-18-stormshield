@@ -547,3 +547,51 @@
   color: var(--storm-muted);
   font-size: 9px;
 }
+
+.renewal-list {
+  margin-top: 17px;
+  display: grid;
+  gap: 8px;
+}
+
+.renewal-row {
+  min-height: 72px;
+  padding: 14px 18px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid var(--storm-line);
+  border-radius: 5px;
+  box-sizing: border-box;
+}
+
+.renewal-details {
+  min-width: 0;
+}
+
+.renewal-details h3 {
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.renewal-details p {
+  margin: 3px 0 0;
+  color: var(--storm-muted);
+  font-size: 12px;
+  text-transform: capitalize;
+}
+
+.renewal-value {
+  margin-left: auto;
+  color: var(--storm-ink);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.renewal-message {
+  margin: 0;
+  padding: 18px;
+  color: var(--storm-muted);
+  font-size: 13px;
+}
