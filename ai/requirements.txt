@@ -3,3 +3,4 @@ pgvector
 psycopg[binary]
 python-dotenv
 langgraph
+langchain-ollama
