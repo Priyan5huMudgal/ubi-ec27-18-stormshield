@@ -3,6 +3,7 @@ import "./App.css";
 
 const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000";
+const HAZARD_PAGE_SIZE = 25;
 
 function App() {
   const [accessToken, setAccessToken] = useState(
@@ -22,6 +23,15 @@ function App() {
   const [hazards, setHazards] = useState([]);
   const [hazardsLoading, setHazardsLoading] = useState(true);
   const [hazardsError, setHazardsError] = useState("");
+
+  const [explorerItems, setExplorerItems] = useState([]);
+  const [explorerLoading, setExplorerLoading] = useState(false);
+  const [explorerError, setExplorerError] = useState("");
+  const [explorerQuery, setExplorerQuery] = useState("");
+  const [explorerPeril, setExplorerPeril] = useState("");
+  const [explorerPerils, setExplorerPerils] = useState([]);
+  const [explorerPage, setExplorerPage] = useState(0);
+  const [explorerTotal, setExplorerTotal] = useState(0);
 
   const [renewals, setRenewals] = useState([]);
   const [renewalsLoading, setRenewalsLoading] = useState(true);
@@ -215,6 +225,70 @@ function App() {
     loadHazards();
     return () => controller.abort();
   }, [accessToken, currentUser]);
+
+  useEffect(() => {
+    if (!accessToken || !currentUser) {
+      return;
+    }
+
+    const controller = new AbortController();
+
+    async function loadExplorerHazards() {
+      setExplorerLoading(true);
+      setExplorerError("");
+
+      try {
+        const params = new URLSearchParams({
+          q: explorerQuery,
+          limit: String(HAZARD_PAGE_SIZE),
+          offset: String(explorerPage * HAZARD_PAGE_SIZE),
+        });
+
+        if (explorerPeril) {
+          params.set("peril", explorerPeril);
+        }
+
+        const response = await fetch(
+          `${API_BASE_URL}/api/hazards?${params.toString()}`,
+          {
+            signal: controller.signal,
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+            },
+          }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error(
+            data.detail || `Hazard request failed: ${response.status}`
+          );
+        }
+
+        setExplorerItems(data.items || []);
+        setExplorerTotal(data.total || 0);
+        setExplorerPerils(data.available_perils || []);
+      } catch (error) {
+        if (error.name !== "AbortError") {
+          setExplorerError(error.message || "Could not load hazard results.");
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setExplorerLoading(false);
+        }
+      }
+    }
+
+    loadExplorerHazards();
+    return () => controller.abort();
+  }, [
+    accessToken,
+    currentUser,
+    explorerQuery,
+    explorerPeril,
+    explorerPage,
+  ]);
 
   useEffect(() => {
     if (!accessToken || !currentUser) {
@@ -614,7 +688,6 @@ function App() {
             </article>
 
             <article
-              id="hazard-explorer"
               className="overview-panel risk-panel"
               aria-labelledby="counties-title"
             >
@@ -662,6 +735,146 @@ function App() {
                 County-peril results shown <span>{hazards.length || "-"}</span>
               </div>
             </article>
+          </section>
+
+          <section
+            className="activity-section"
+            id="hazard-explorer"
+            aria-labelledby="hazard-explorer-title"
+          >
+            <div className="activity-heading">
+              <div>
+                <p className="eyebrow">Historical NOAA data</p>
+                <h2 id="hazard-explorer-title">Hazard Explorer</h2>
+              </div>
+            </div>
+
+            <p>
+              Hazard scores are relative comparisons between counties within
+              each peril. They are not probabilities of loss or predictions of
+              future damage.
+            </p>
+
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                setExplorerPage(0);
+              }}
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                gap: "12px",
+                margin: "16px 0",
+              }}
+            >
+              <label style={{ flex: "1 1 240px" }}>
+                Search county, state, or FIPS
+                <input
+                  type="search"
+                  value={explorerQuery}
+                  onChange={(event) => {
+                    setExplorerQuery(event.target.value);
+                    setExplorerPage(0);
+                  }}
+                  placeholder="For example, Florida or 12029"
+                  style={{
+                    display: "block",
+                    width: "100%",
+                    boxSizing: "border-box",
+                    marginTop: "6px",
+                    padding: "10px",
+                  }}
+                />
+              </label>
+
+              <label style={{ flex: "1 1 200px" }}>
+                Peril
+                <select
+                  value={explorerPeril}
+                  onChange={(event) => {
+                    setExplorerPeril(event.target.value);
+                    setExplorerPage(0);
+                  }}
+                  style={{
+                    display: "block",
+                    width: "100%",
+                    boxSizing: "border-box",
+                    marginTop: "6px",
+                    padding: "10px",
+                  }}
+                >
+                  <option value="">All perils</option>
+                  {explorerPerils.map((peril) => (
+                    <option key={peril} value={peril}>
+                      {peril}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </form>
+
+            <p aria-live="polite">
+              {explorerLoading
+                ? "Loading hazard results..."
+                : `${explorerTotal.toLocaleString()} county-peril results`}
+            </p>
+
+            {explorerError ? (
+              <p role="alert">{explorerError}</p>
+            ) : explorerItems.length === 0 && !explorerLoading ? (
+              <p>No matching hazard results were found.</p>
+            ) : (
+              <div className="hazard-list" aria-live="polite">
+                {explorerItems.map((hazard) => (
+                  <article
+                    className="hazard-row"
+                    key={`${hazard.county_fips}-${hazard.peril}`}
+                  >
+                    <div className="hazard-location">
+                      <span className="hazard-county">
+                        {hazard.county_name}, {hazard.state_name}
+                      </span>
+                      <span className="hazard-peril">
+                        {hazard.peril} · {hazard.event_count} events ·{" "}
+                        {hazard.period_start_year}–{hazard.period_end_year}
+                      </span>
+                    </div>
+                    <div className="hazard-score">
+                      <strong>{hazard.hazard_score.toFixed(1)}</strong>
+                      <small>relative score</small>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "12px",
+                marginTop: "16px",
+              }}
+            >
+              <button
+                type="button"
+                disabled={explorerPage === 0 || explorerLoading}
+                onClick={() => setExplorerPage((page) => page - 1)}
+              >
+                Previous
+              </button>
+              <span>Page {explorerPage + 1}</span>
+              <button
+                type="button"
+                disabled={
+                  explorerLoading ||
+                  (explorerPage + 1) * HAZARD_PAGE_SIZE >= explorerTotal
+                }
+                onClick={() => setExplorerPage((page) => page + 1)}
+              >
+                Next
+              </button>
+            </div>
           </section>
 
           <section
@@ -952,10 +1165,10 @@ function App() {
                             marginTop: "6px",
                             padding: "10px",
                             font: "inherit",
-			    backgroundColor: "#ffffff",
-			    color: "#12332a",
-			    border: "1px solid #b8cbc1",
-			    borderRadius: "6px",
+                            backgroundColor: "#ffffff",
+                            color: "#12332a",
+                            border: "1px solid #b8cbc1",
+                            borderRadius: "6px",
                           }}
                         />
 
