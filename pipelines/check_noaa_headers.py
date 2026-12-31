@@ -2,20 +2,48 @@ import csv
 import gzip
 from pathlib import Path
 
-folder = Path(__file__).resolve().parents[1] / "data" / "raw" / "noaa"
-files = sorted(folder.glob("StormEvents_details*.csv.gz"))
 
-if not files:
-    raise SystemExit(f"No NOAA files found in {folder}")
+ROOT = Path(__file__).resolve().parents[1]
+NOAA_FOLDER = ROOT / "data" / "raw" / "noaa"
 
-reference_columns = None
 
-for file in files:
-    with gzip.open(file, "rt", encoding="utf-8-sig", newline="") as stream:
-        columns = next(csv.reader(stream))
+def inspect_headers(folder=NOAA_FOLDER):
+    folder = Path(folder)
+    files = sorted(folder.glob("StormEvents_details*.csv.gz"))
 
-    matches = reference_columns is None or columns == reference_columns
-    print(f"{file.name}: {len(columns)} columns; matches first: {matches}")
+    if not files:
+        raise SystemExit(f"No NOAA files found in {folder}")
 
-    if reference_columns is None:
-        reference_columns = columns
+    reference_columns = None
+    results = []
+
+    for file in files:
+        with gzip.open(file, "rt", encoding="utf-8-sig", newline="") as stream:
+            columns = next(csv.reader(stream))
+
+        matches = reference_columns is None or columns == reference_columns
+        results.append(
+            {
+                "filename": file.name,
+                "column_count": len(columns),
+                "matches_first": matches,
+                "columns": columns,
+            }
+        )
+
+        if reference_columns is None:
+            reference_columns = columns
+
+    return results
+
+
+def main():
+    for result in inspect_headers():
+        print(
+            f"{result['filename']}: {result['column_count']} columns; "
+            f"matches first: {result['matches_first']}"
+        )
+
+
+if __name__ == "__main__":
+    main()
