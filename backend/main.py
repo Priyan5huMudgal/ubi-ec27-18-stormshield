@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pgvector.psycopg import register_vector
 from sentence_transformers import SentenceTransformer
 
+from psycopg.types.json import Jsonb
 
 project_root = Path(__file__).resolve().parents[1]
 load_dotenv(project_root / ".env")
@@ -236,8 +237,8 @@ def search_guidelines(
 @app.post("/api/renewals/{renewal_id}/review")
 def run_renewal_review(renewal_id: str):
     try:
-        # Import here so the AI libraries load only when this endpoint is called.
-        from ai.renewal_agent import review_renewal
+        # Load the AI code only when this endpoint is called.
+        from ai.renewal_agent import CHAT_MODEL_NAME, review_renewal
 
         review = review_renewal(renewal_id)
     except ValueError as error:
@@ -260,8 +261,63 @@ def run_renewal_review(renewal_id: str):
             ),
         ) from error
 
+    try:
+        with connect_to_database() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    INSERT INTO renewal_reviews (
+                        renewal_id,
+                        model_name,
+                        summary,
+                        evidence,
+                        tool_trace,
+                        review_status
+                    )
+                    VALUES (%s, %s, %s, %s, %s, %s)
+                    RETURNING review_id, generated_at, review_status
+                    """,
+                    (
+                        renewal_id,
+                        CHAT_MODEL_NAME,
+                        review["summary"],
+                        Jsonb(review["evidence"]),
+                        Jsonb(review["trace"]),
+                        "pending_review",
+                    ),
+                )
+                review_id, generated_at, review_status = cursor.fetchone()
+
+                cursor.execute(
+                    """
+                    INSERT INTO audit_log (
+                        renewal_id,
+                        review_id,
+                        action,
+                        actor,
+                        details
+                    )
+                    VALUES (%s, %s, %s, %s, %s)
+                    """,
+                    (
+                        renewal_id,
+                        review_id,
+                        "ai_review_generated",
+                        "system",
+                        Jsonb({"model_name": CHAT_MODEL_NAME}),
+                    ),
+                )
+    except Exception as error:
+        raise HTTPException(
+            status_code=503,
+            detail="The review was generated but could not be saved",
+        ) from error
+
     return {
+        "review_id": review_id,
         "renewal_id": renewal_id,
+        "generated_at": generated_at.isoformat(),
+        "review_status": review_status,
         "summary": review["summary"],
         "evidence": review["evidence"],
         "trace": review["trace"],

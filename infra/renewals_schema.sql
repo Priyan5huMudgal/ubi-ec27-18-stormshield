@@ -10,3 +10,31 @@ CREATE TABLE IF NOT EXISTS renewals (
 
 CREATE INDEX IF NOT EXISTS renewals_date_status_idx
     ON renewals (renewal_date, workflow_status);
+
+CREATE TABLE IF NOT EXISTS renewal_reviews (
+    review_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    renewal_id text NOT NULL REFERENCES renewals(renewal_id),
+    generated_at timestamptz NOT NULL DEFAULT now(),
+    model_name text NOT NULL,
+    summary text NOT NULL,
+    evidence jsonb NOT NULL,
+    tool_trace jsonb NOT NULL,
+    review_status text NOT NULL DEFAULT 'pending_review'
+        CHECK (length(trim(review_status)) > 0)
+);
+
+CREATE INDEX IF NOT EXISTS renewal_reviews_renewal_date_idx
+    ON renewal_reviews (renewal_id, generated_at DESC);
+
+CREATE TABLE IF NOT EXISTS audit_log (
+    audit_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    renewal_id text NOT NULL REFERENCES renewals(renewal_id),
+    review_id bigint REFERENCES renewal_reviews(review_id),
+    action text NOT NULL CHECK (length(trim(action)) > 0),
+    actor text NOT NULL DEFAULT 'system',
+    details jsonb NOT NULL DEFAULT '{}'::jsonb,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS audit_log_renewal_date_idx
+    ON audit_log (renewal_id, created_at DESC);
