@@ -31,6 +31,10 @@ function App() {
   const [reviewErrors, setReviewErrors] = useState({});
   const [reviewLoadingId, setReviewLoadingId] = useState("");
 
+  const [decisionNotes, setDecisionNotes] = useState({});
+  const [decisionErrors, setDecisionErrors] = useState({});
+  const [decisionLoadingId, setDecisionLoadingId] = useState("");
+
   useEffect(() => {
     let cancelled = false;
 
@@ -135,6 +139,8 @@ function App() {
     }
 
     const controller = new AbortController();
+    setSummaryLoading(true);
+    setSummaryError("");
 
     async function loadSummary() {
       try {
@@ -174,6 +180,8 @@ function App() {
     }
 
     const controller = new AbortController();
+    setHazardsLoading(true);
+    setHazardsError("");
 
     async function loadHazards() {
       try {
@@ -192,7 +200,7 @@ function App() {
         }
 
         const data = await response.json();
-        setHazards(data.items);
+        setHazards(data.items || []);
       } catch (error) {
         if (error.name !== "AbortError") {
           setHazardsError("County hazard scores could not be loaded.");
@@ -214,6 +222,8 @@ function App() {
     }
 
     const controller = new AbortController();
+    setRenewalsLoading(true);
+    setRenewalsError("");
 
     async function loadUpcomingRenewals() {
       try {
@@ -331,6 +341,87 @@ function App() {
     }
   }
 
+  async function recordDecision(renewalId, review, decision) {
+    const note = (decisionNotes[renewalId] || "").trim();
+
+    if (note.length < 10) {
+      setDecisionErrors((current) => ({
+        ...current,
+        [renewalId]: "Enter a decision note of at least 10 characters.",
+      }));
+      return;
+    }
+
+    const confirmed = window.confirm(
+      `Record the senior decision "${decision}" for review ${review.review_id}?`
+    );
+    if (!confirmed) {
+      return;
+    }
+
+    setDecisionLoadingId(String(review.review_id));
+    setDecisionErrors((current) => ({
+      ...current,
+      [renewalId]: "",
+    }));
+
+    try {
+      const response = await fetch(
+        `${API_BASE_URL}/api/renewals/${encodeURIComponent(
+          renewalId
+        )}/reviews/${review.review_id}/decision`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${accessToken}`,
+          },
+          body: JSON.stringify({ decision, note }),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data.detail || `Decision request failed: ${response.status}`
+        );
+      }
+
+      setReviewResults((current) => ({
+        ...current,
+        [renewalId]: {
+          ...current[renewalId],
+          review_status: data.review_status,
+          decision_note: data.decision_note,
+          decided_by: data.decided_by,
+          decided_at: data.decided_at,
+        },
+      }));
+
+      setRenewals((current) =>
+        current.map((renewal) =>
+          renewal.renewal_id === renewalId
+            ? { ...renewal, workflow_status: data.review_status }
+            : renewal
+        )
+      );
+
+      setDecisionNotes((current) => ({
+        ...current,
+        [renewalId]: "",
+      }));
+    } catch (error) {
+      setDecisionErrors((current) => ({
+        ...current,
+        [renewalId]:
+          error.message || "Could not record the senior decision.",
+      }));
+    } finally {
+      setDecisionLoadingId("");
+    }
+  }
+
   const formattedTotal = summary
     ? new Intl.NumberFormat("en-US", {
         style: "currency",
@@ -414,6 +505,11 @@ function App() {
       </main>
     );
   }
+
+  const pendingReviewRenewals = renewals.filter(
+    (renewal) =>
+      reviewResults[renewal.renewal_id]?.review_status === "pending_review"
+  );
 
   return (
     <div className="stormshield-app">
@@ -500,13 +596,15 @@ function App() {
                   <p>Loading portfolio data...</p>
                 ) : summaryError ? (
                   <p>{summaryError}</p>
-                ) : (
+                ) : summary ? (
                   <>
                     <p>{summary.property_count.toLocaleString()} properties</p>
                     <span className="empty-detail">
                       Portfolio loaded from PostgreSQL
                     </span>
                   </>
+                ) : (
+                  <p>No portfolio data is available.</p>
                 )}
               </div>
 
@@ -516,6 +614,7 @@ function App() {
             </article>
 
             <article
+              id="hazard-explorer"
               className="overview-panel risk-panel"
               aria-labelledby="counties-title"
             >
@@ -591,7 +690,10 @@ function App() {
                 renewals.map((renewal) => {
                   const review = reviewResults[renewal.renewal_id];
                   const reviewError = reviewErrors[renewal.renewal_id];
-                  const isLoading = reviewLoadingId === renewal.renewal_id;
+                  const isLoading =
+                    reviewLoadingId === renewal.renewal_id;
+                  const isFinalized =
+                    review && review.review_status !== "pending_review";
                   const guidelineSections =
                     review?.evidence?.guidelines?.guideline_sections || [];
 
@@ -631,7 +733,7 @@ function App() {
                         <button
                           type="button"
                           onClick={() => generateReview(renewal.renewal_id)}
-                          disabled={Boolean(reviewLoadingId)}
+                          disabled={Boolean(reviewLoadingId) || isFinalized}
                           aria-busy={isLoading}
                           style={{
                             marginTop: "10px",
@@ -647,9 +749,11 @@ function App() {
                         >
                           {isLoading
                             ? "Generating review..."
-                            : review
-                              ? "Regenerate AI review"
-                              : "Generate AI review"}
+                            : isFinalized
+                              ? "Decision recorded"
+                              : review
+                                ? "Regenerate AI review"
+                                : "Generate AI review"}
                         </button>
 
                         {reviewError && (
@@ -687,6 +791,18 @@ function App() {
                             >
                               {review.summary}
                             </p>
+
+                            <p style={{ margin: "12px 0 4px" }}>
+                              <strong>Review status:</strong>{" "}
+                              {review.review_status.replaceAll("_", " ")}
+                            </p>
+
+                            {review.decision_note && (
+                              <p style={{ margin: "8px 0" }}>
+                                <strong>Senior reviewer note:</strong>{" "}
+                                {review.decision_note}
+                              </p>
+                            )}
 
                             <p style={{ margin: "12px 0 4px" }}>
                               <strong>Retrieved guideline sections</strong>
@@ -758,6 +874,143 @@ function App() {
                 })
               )}
             </div>
+          </section>
+
+          <section
+            className="activity-section"
+            id="approval-queue"
+            aria-labelledby="approval-queue-title"
+          >
+            <div className="activity-heading">
+              <div>
+                <p className="eyebrow">Senior review</p>
+                <h2 id="approval-queue-title">Approval queue</h2>
+              </div>
+            </div>
+
+            {currentUser.role !== "senior_reviewer" ? (
+              <p className="renewal-message">
+                Senior reviewer access is required to record decisions.
+              </p>
+            ) : pendingReviewRenewals.length === 0 ? (
+              <p className="renewal-message">
+                No saved AI reviews are waiting for a senior decision. Generate
+                a review from an upcoming renewal to add it to this queue.
+              </p>
+            ) : (
+              <div className="renewal-list">
+                {pendingReviewRenewals.map((renewal) => {
+                  const review = reviewResults[renewal.renewal_id];
+                  const isSaving =
+                    decisionLoadingId === String(review.review_id);
+
+                  return (
+                    <article
+                      className="renewal-row"
+                      key={`approval-${review.review_id}`}
+                      style={{ alignItems: "flex-start", flexWrap: "wrap" }}
+                    >
+                      <span className="activity-icon" aria-hidden="true">
+                        A
+                      </span>
+
+                      <div
+                        className="renewal-details"
+                        style={{ flex: "1 1 300px", minWidth: 0 }}
+                      >
+                        <h3>
+                          {renewal.county_name}, {renewal.state_name}
+                        </h3>
+                        <p>
+                          Renewal {renewal.renewal_id} &middot; Review{" "}
+                          {review.review_id} &middot; Pending senior decision
+                        </p>
+
+                        <label
+                          htmlFor={`decision-note-${review.review_id}`}
+                          style={{ display: "block", marginTop: "12px" }}
+                        >
+                          Decision note
+                        </label>
+                        <textarea
+                          id={`decision-note-${review.review_id}`}
+                          value={decisionNotes[renewal.renewal_id] || ""}
+                          onChange={(event) =>
+                            setDecisionNotes((current) => ({
+                              ...current,
+                              [renewal.renewal_id]: event.target.value,
+                            }))
+                          }
+                          minLength={10}
+                          maxLength={2000}
+                          rows={3}
+                          placeholder="Explain the senior review decision (at least 10 characters)."
+                          style={{
+                            display: "block",
+                            width: "100%",
+                            boxSizing: "border-box",
+                            marginTop: "6px",
+                            padding: "10px",
+                            font: "inherit",
+			    backgroundColor: "#ffffff",
+			    color: "#12332a",
+			    border: "1px solid #b8cbc1",
+			    borderRadius: "6px",
+                          }}
+                        />
+
+                        {decisionErrors[renewal.renewal_id] && (
+                          <p role="alert" style={{ color: "#a43628" }}>
+                            {decisionErrors[renewal.renewal_id]}
+                          </p>
+                        )}
+
+                        <div
+                          style={{
+                            display: "flex",
+                            flexWrap: "wrap",
+                            gap: "8px",
+                            marginTop: "10px",
+                          }}
+                        >
+                          {["approved", "declined", "referred"].map(
+                            (decision) => (
+                              <button
+                                key={decision}
+                                type="button"
+                                disabled={Boolean(decisionLoadingId)}
+                                onClick={() =>
+                                  recordDecision(
+                                    renewal.renewal_id,
+                                    review,
+                                    decision
+                                  )
+                                }
+                                style={{
+                                  padding: "8px 12px",
+                                  border: "1px solid #126b55",
+                                  borderRadius: "5px",
+                                  background: "white",
+                                  color: "#126b55",
+                                  font: "inherit",
+                                  fontWeight: 600,
+                                  cursor: isSaving ? "wait" : "pointer",
+                                }}
+                              >
+                                {isSaving
+                                  ? "Saving..."
+                                  : decision[0].toUpperCase() +
+                                    decision.slice(1)}
+                              </button>
+                            )
+                          )}
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
           </section>
 
           <footer className="dashboard-footer">
