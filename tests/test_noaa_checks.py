@@ -146,27 +146,27 @@ class ProfileNoaaTests(unittest.TestCase):
         self.assertEqual(result, [])
 
     def test_profile_main_prints_report(self):
-        with tempfile.TemporaryDirectory() as temporary_directory:
-            folder = Path(temporary_directory)
-            write_noaa_gzip(
-                folder,
-                "StormEvents_details_d2016_c_test.csv.gz",
-                NOAA_COLUMNS,
-                [
-                    {
-                        "CZ_TYPE": "C",
-                        "STATE_FIPS": "01",
-                        "CZ_FIPS": "001",
-                        "BEGIN_YEARMONTH": "201601",
-                        "EVENT_TYPE": "Hail",
-                        "DAMAGE_PROPERTY": "2.00K",
-                    }
-                ],
-            )
+        fake_report = {
+            "filename": "StormEvents_details_d2016_c_test.csv.gz",
+            "rows": 1,
+            "cz_types": {"C": 1},
+            "county_missing_fips": 0,
+            "year_mismatches": 0,
+            "blank_damage": 0,
+            "damage_suffixes": {"K": 1},
+            "common_event_types": [("Hail", 1)],
+            "other_damage_values": [],
+        }
 
-            with patch.object(profile_noaa, "NOAA_FOLDER", folder):
-                with patch("builtins.print") as mocked_print:
-                    profile_noaa.main()
+        with (
+            patch.object(
+                profile_noaa,
+                "profile_noaa",
+                return_value=[fake_report],
+            ),
+            patch("builtins.print") as mocked_print,
+        ):
+            profile_noaa.main()
 
         self.assertGreater(mocked_print.call_count, 1)
         self.assertIn("rows:", str(mocked_print.call_args_list))
