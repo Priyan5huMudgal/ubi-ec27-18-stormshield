@@ -82,36 +82,72 @@ function App() {
     return () => controller.abort();
   }, []);
 
-  useEffect(() => {
-    const controller = new AbortController();
+useEffect(() => {
+  const controller = new AbortController();
 
-    async function loadUpcomingRenewals() {
-      try {
-        const response = await fetch(
-          `${API_BASE_URL}/api/renewals/upcoming`,
-          { signal: controller.signal }
+  async function loadUpcomingRenewals() {
+    try {
+      const response = await fetch(
+        `${API_BASE_URL}/api/renewals/upcoming`,
+        { signal: controller.signal }
+      );
+
+      if (!response.ok) {
+        throw new Error(`Request failed: ${response.status}`);
+      }
+
+      const data = await response.json();
+      const renewalItems = data.items || [];
+      setRenewals(renewalItems);
+
+      const savedReviewEntries = await Promise.all(
+        renewalItems.map(async (renewal) => {
+          try {
+            const reviewResponse = await fetch(
+              `${API_BASE_URL}/api/renewals/${encodeURIComponent(
+                renewal.renewal_id
+              )}/reviews?limit=1`,
+              { signal: controller.signal }
+            );
+
+            if (!reviewResponse.ok) {
+              return null;
+            }
+
+            const reviewData = await reviewResponse.json();
+            const latestReview = reviewData.items?.[0];
+
+            return latestReview
+              ? [renewal.renewal_id, latestReview]
+              : null;
+          } catch (error) {
+            if (error.name !== "AbortError") {
+              return null;
+            }
+            return null;
+          }
+        })
+      );
+
+      if (!controller.signal.aborted) {
+        setReviewResults(
+          Object.fromEntries(savedReviewEntries.filter(Boolean))
         );
-
-        if (!response.ok) {
-          throw new Error(`Request failed: ${response.status}`);
-        }
-
-        const data = await response.json();
-        setRenewals(data.items);
-      } catch (error) {
-        if (error.name !== "AbortError") {
-          setRenewalsError("Upcoming renewals could not be loaded.");
-        }
-      } finally {
-        if (!controller.signal.aborted) {
-          setRenewalsLoading(false);
-        }
+      }
+    } catch (error) {
+      if (error.name !== "AbortError") {
+        setRenewalsError("Upcoming renewals could not be loaded.");
+      }
+    } finally {
+      if (!controller.signal.aborted) {
+        setRenewalsLoading(false);
       }
     }
+  }
 
-    loadUpcomingRenewals();
-    return () => controller.abort();
-  }, []);
+  loadUpcomingRenewals();
+  return () => controller.abort();
+}, []);
 
   async function generateReview(renewalId) {
     setReviewLoadingId(renewalId);
