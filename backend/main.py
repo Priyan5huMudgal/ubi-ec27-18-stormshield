@@ -1,14 +1,13 @@
-from fastapi import FastAPI, HTTPException, Query
-from pgvector.psycopg import register_vector
-from sentence_transformers import SentenceTransformer
-
 import os
 from pathlib import Path
 
 import psycopg
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from pgvector.psycopg import register_vector
+from sentence_transformers import SentenceTransformer
+
 
 project_root = Path(__file__).resolve().parents[1]
 load_dotenv(project_root / ".env")
@@ -28,13 +27,14 @@ def get_embedding_model():
 
     return _embedding_model
 
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
         "http://localhost:5173",
         "http://127.0.0.1:5173",
     ],
-    allow_methods=["GET"],
+    allow_methods=["GET", "POST"],
     allow_headers=["*"],
 )
 
@@ -47,7 +47,9 @@ def connect_to_database():
     ]
     missing = [name for name in required_settings if not os.getenv(name)]
     if missing:
-        raise RuntimeError("Database settings are missing from the root .env file")
+        raise RuntimeError(
+            "Database settings are missing from the root .env file"
+        )
 
     return psycopg.connect(
         host="127.0.0.1",
@@ -87,6 +89,8 @@ def portfolio_summary():
         "property_count": property_count,
         "total_insured_usd": total_insured_usd,
     }
+
+
 @app.get("/api/hazards/top-counties")
 def top_hazard_counties():
     try:
@@ -132,6 +136,8 @@ def top_hazard_counties():
             for row in rows
         ]
     }
+
+
 @app.get("/api/renewals/upcoming")
 def upcoming_renewals():
     try:
@@ -176,6 +182,7 @@ def upcoming_renewals():
             for row in rows
         ]
     }
+
 
 @app.get("/api/guidelines/search")
 def search_guidelines(
@@ -223,4 +230,39 @@ def search_guidelines(
             }
             for row in rows
         ]
+    }
+
+
+@app.post("/api/renewals/{renewal_id}/review")
+def run_renewal_review(renewal_id: str):
+    try:
+        # Import here so the AI libraries load only when this endpoint is called.
+        from ai.renewal_agent import review_renewal
+
+        review = review_renewal(renewal_id)
+    except ValueError as error:
+        if str(error).startswith("Renewal not found:"):
+            raise HTTPException(
+                status_code=404,
+                detail=str(error),
+            ) from error
+
+        raise HTTPException(
+            status_code=503,
+            detail="Could not prepare the renewal review",
+        ) from error
+    except Exception as error:
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Could not generate the renewal review. Check that the "
+                "database and local Ollama model are available."
+            ),
+        ) from error
+
+    return {
+        "renewal_id": renewal_id,
+        "summary": review["summary"],
+        "evidence": review["evidence"],
+        "trace": review["trace"],
     }
