@@ -322,3 +322,51 @@ def run_renewal_review(renewal_id: str):
         "evidence": review["evidence"],
         "trace": review["trace"],
     }
+@app.get("/api/renewals/{renewal_id}/reviews")
+def get_saved_renewal_reviews(
+    renewal_id: str,
+    limit: int = Query(default=10, ge=1, le=50),
+):
+    try:
+        with connect_to_database() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT
+                        review_id,
+                        renewal_id,
+                        generated_at,
+                        review_status,
+                        model_name,
+                        summary,
+                        evidence,
+                        tool_trace
+                    FROM renewal_reviews
+                    WHERE renewal_id = %s
+                    ORDER BY generated_at DESC, review_id DESC
+                    LIMIT %s
+                    """,
+                    (renewal_id, limit),
+                )
+                rows = cursor.fetchall()
+    except Exception as error:
+        raise HTTPException(
+            status_code=503,
+            detail="Could not read saved renewal reviews from the database",
+        ) from error
+
+    return {
+        "items": [
+            {
+                "review_id": row[0],
+                "renewal_id": row[1],
+                "generated_at": row[2].isoformat(),
+                "review_status": row[3],
+                "model_name": row[4],
+                "summary": row[5],
+                "evidence": row[6],
+                "trace": row[7],
+            }
+            for row in rows
+        ]
+    }
