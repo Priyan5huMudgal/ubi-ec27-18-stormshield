@@ -1,14 +1,18 @@
 import os
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import jwt
 import psycopg
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from pgvector.psycopg import register_vector
+from psycopg.types.json import Jsonb
+from pwdlib import PasswordHash
 from sentence_transformers import SentenceTransformer
 
-from psycopg.types.json import Jsonb
 
 project_root = Path(__file__).resolve().parents[1]
 load_dotenv(project_root / ".env")
@@ -16,6 +20,43 @@ load_dotenv(project_root / ".env")
 app = FastAPI(title="StormShield API")
 
 _embedding_model = None
+_password_hash = PasswordHash.recommended()
+_oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
+
+
+def create_access_token(username: str, role: str) -> tuple[str, int]:
+    secret = os.getenv("JWT_SECRET_KEY")
+    if not secret:
+        raise RuntimeError("JWT_SECRET_KEY is missing from the root .env file")
+
+    try:
+        expires_minutes = int(
+            os.getenv("JWT_ACCESS_TOKEN_EXPIRE_MINUTES", "30")
+        )
+    except ValueError as error:
+        raise RuntimeError(
+            "JWT_ACCESS_TOKEN_EXPIRE_MINUTES must be an integer"
+        ) from error
+
+    if expires_minutes < 1:
+        raise RuntimeError(
+            "JWT_ACCESS_TOKEN_EXPIRE_MINUTES must be at least 1"
+        )
+
+    expires_at = datetime.now(timezone.utc) + timedelta(
+        minutes=expires_minutes
+    )
+
+    token = jwt.encode(
+        {
+            "sub": username,
+            "role": role,
+            "exp": expires_at,
+        },
+        secret,
+        algorithm="HS256",
+    )
+    return token, expires_minutes * 60
 
 
 def get_embedding_model():
@@ -27,17 +68,6 @@ def get_embedding_model():
         )
 
     return _embedding_model
-
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-    ],
-    allow_methods=["GET", "POST"],
-    allow_headers=["*"],
-)
 
 
 def connect_to_database():
@@ -61,13 +91,149 @@ def connect_to_database():
     )
 
 
+def get_current_user(token: str = Depends(_oauth2_scheme)) -> dict:
+    secret = os.getenv("JWT_SECRET_KEY")
+    if not secret:
+        raise HTTPException(
+            status_code=503,
+            detail="JWT_SECRET_KEY is missing from the server environment",
+        )
+
+    try:
+        claims = jwt.decode(token, secret, algorithms=["HS256"])
+        username = claims.get("sub")
+        if not isinstance(username, str) or not username:
+            raise jwt.InvalidTokenError("Token has no username")
+    except jwt.InvalidTokenError as error:
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid or expired access token",
+            headers={"WWW-Authenticate": "Bearer"},
+        ) from error
+
+    try:
+        with connect_to_database() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT user_id, username, role, is_active
+                    FROM users
+                    WHERE username = %s
+                    """,
+                    (username,),
+                )
+                row = cursor.fetchone()
+    except Exception as error:
+        raise HTTPException(
+            status_code=503,
+            detail="Could not verify the account",
+        ) from error
+
+    if row is None or not row[3]:
+        raise HTTPException(
+            status_code=401,
+            detail="Account is missing or inactive",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    return {
+        "user_id": row[0],
+        "username": row[1],
+        "role": row[2],
+    }
+
+
+def require_role(required_role: str):
+    def check_role(current_user: dict = Depends(get_current_user)) -> dict:
+        if current_user["role"] != required_role:
+            raise HTTPException(
+                status_code=403,
+                detail="This action requires the senior reviewer role",
+            )
+        return current_user
+
+    return check_role
+
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+    ],
+    allow_methods=["GET", "POST"],
+    allow_headers=["*"],
+)
+
+
 @app.get("/health")
 def health_check():
     return {"status": "ok"}
 
 
+@app.post("/api/auth/login")
+def login(form_data: OAuth2PasswordRequestForm = Depends()):
+    username = form_data.username.strip()
+
+    try:
+        with connect_to_database() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT username, password_hash, role, is_active
+                    FROM users
+                    WHERE username = %s
+                    """,
+                    (username,),
+                )
+                row = cursor.fetchone()
+    except Exception as error:
+        raise HTTPException(
+            status_code=503,
+            detail="Could not check the account",
+        ) from error
+
+    if (
+        row is None
+        or not row[3]
+        or not _password_hash.verify(form_data.password, row[1])
+    ):
+        raise HTTPException(
+            status_code=401,
+            detail="Incorrect username or password",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    try:
+        access_token, expires_in = create_access_token(row[0], row[2])
+    except RuntimeError as error:
+        raise HTTPException(
+            status_code=503,
+            detail=str(error),
+        ) from error
+
+    return {
+        "access_token": access_token,
+        "token_type": "bearer",
+        "expires_in": expires_in,
+        "user": {
+            "username": row[0],
+            "role": row[2],
+        },
+    }
+
+
+@app.get("/api/auth/me")
+def get_logged_in_user(
+    current_user: dict = Depends(get_current_user),
+):
+    return current_user
+
+
 @app.get("/api/portfolio/summary")
-def portfolio_summary():
+def portfolio_summary(
+    current_user: dict = Depends(get_current_user),
+):
     try:
         with connect_to_database() as connection:
             with connection.cursor() as cursor:
@@ -93,7 +259,9 @@ def portfolio_summary():
 
 
 @app.get("/api/hazards/top-counties")
-def top_hazard_counties():
+def top_hazard_counties(
+    current_user: dict = Depends(get_current_user),
+):
     try:
         with connect_to_database() as connection:
             with connection.cursor() as cursor:
@@ -140,7 +308,9 @@ def top_hazard_counties():
 
 
 @app.get("/api/renewals/upcoming")
-def upcoming_renewals():
+def upcoming_renewals(
+    current_user: dict = Depends(get_current_user),
+):
     try:
         with connect_to_database() as connection:
             with connection.cursor() as cursor:
@@ -188,6 +358,7 @@ def upcoming_renewals():
 @app.get("/api/guidelines/search")
 def search_guidelines(
     q: str = Query(..., min_length=3, max_length=1000),
+    current_user: dict = Depends(get_current_user),
 ):
     try:
         query_embedding = get_embedding_model().encode(
@@ -235,9 +406,11 @@ def search_guidelines(
 
 
 @app.post("/api/renewals/{renewal_id}/review")
-def run_renewal_review(renewal_id: str):
+def run_renewal_review(
+    renewal_id: str,
+    current_user: dict = Depends(get_current_user),
+):
     try:
-        # Load the AI code only when this endpoint is called.
         from ai.renewal_agent import CHAT_MODEL_NAME, review_renewal
 
         review = review_renewal(renewal_id)
@@ -303,8 +476,13 @@ def run_renewal_review(renewal_id: str):
                         renewal_id,
                         review_id,
                         "ai_review_generated",
-                        "system",
-                        Jsonb({"model_name": CHAT_MODEL_NAME}),
+                        current_user["username"],
+                        Jsonb(
+                            {
+                                "model_name": CHAT_MODEL_NAME,
+                                "actor_role": current_user["role"],
+                            }
+                        ),
                     ),
                 )
     except Exception as error:
@@ -322,10 +500,13 @@ def run_renewal_review(renewal_id: str):
         "evidence": review["evidence"],
         "trace": review["trace"],
     }
+
+
 @app.get("/api/renewals/{renewal_id}/reviews")
 def get_saved_renewal_reviews(
     renewal_id: str,
     limit: int = Query(default=10, ge=1, le=50),
+    current_user: dict = Depends(get_current_user),
 ):
     try:
         with connect_to_database() as connection:

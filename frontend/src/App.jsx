@@ -5,6 +5,16 @@ const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000";
 
 function App() {
+  const [accessToken, setAccessToken] = useState(
+    () => sessionStorage.getItem("stormshield_access_token") || ""
+  );
+  const [currentUser, setCurrentUser] = useState(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [loginUsername, setLoginUsername] = useState("");
+  const [loginPassword, setLoginPassword] = useState("");
+  const [loginError, setLoginError] = useState("");
+  const [loginLoading, setLoginLoading] = useState(false);
+
   const [summary, setSummary] = useState(null);
   const [summaryLoading, setSummaryLoading] = useState(true);
   const [summaryError, setSummaryError] = useState("");
@@ -22,13 +32,120 @@ function App() {
   const [reviewLoadingId, setReviewLoadingId] = useState("");
 
   useEffect(() => {
+    let cancelled = false;
+
+    async function verifySession() {
+      if (!accessToken) {
+        setCurrentUser(null);
+        setAuthLoading(false);
+        return;
+      }
+
+      try {
+        const response = await fetch(`${API_BASE_URL}/api/auth/me`, {
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+          },
+        });
+
+        if (response.status === 401) {
+          sessionStorage.removeItem("stormshield_access_token");
+          setAccessToken("");
+          setCurrentUser(null);
+          setLoginError("Your login expired. Please sign in again.");
+          return;
+        }
+
+        if (!response.ok) {
+          throw new Error(`Could not verify login: ${response.status}`);
+        }
+
+        const user = await response.json();
+        if (!cancelled) {
+          setCurrentUser(user);
+          setLoginError("");
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setCurrentUser(null);
+          setLoginError(error.message || "Could not verify your login.");
+        }
+      } finally {
+        if (!cancelled) {
+          setAuthLoading(false);
+        }
+      }
+    }
+
+    verifySession();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [accessToken]);
+
+  async function handleLogin(event) {
+    event.preventDefault();
+    setLoginLoading(true);
+    setLoginError("");
+
+    try {
+      const body = new URLSearchParams({
+        grant_type: "password",
+        username: loginUsername,
+        password: loginPassword,
+        scope: "",
+      });
+
+      const response = await fetch(`${API_BASE_URL}/api/auth/login`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body,
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.detail || `Login failed: ${response.status}`);
+      }
+
+      sessionStorage.setItem("stormshield_access_token", data.access_token);
+      setAccessToken(data.access_token);
+      setCurrentUser(data.user);
+      setLoginPassword("");
+    } catch (error) {
+      setLoginError(error.message || "Login failed.");
+    } finally {
+      setLoginLoading(false);
+    }
+  }
+
+  function handleLogout() {
+    sessionStorage.removeItem("stormshield_access_token");
+    setAccessToken("");
+    setCurrentUser(null);
+    setReviewResults({});
+  }
+
+  useEffect(() => {
+    if (!accessToken || !currentUser) {
+      return;
+    }
+
     const controller = new AbortController();
 
     async function loadSummary() {
       try {
         const response = await fetch(
           `${API_BASE_URL}/api/portfolio/summary`,
-          { signal: controller.signal }
+          {
+            signal: controller.signal,
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+            },
+          }
         );
 
         if (!response.ok) {
@@ -49,16 +166,25 @@ function App() {
 
     loadSummary();
     return () => controller.abort();
-  }, []);
+  }, [accessToken, currentUser]);
 
   useEffect(() => {
+    if (!accessToken || !currentUser) {
+      return;
+    }
+
     const controller = new AbortController();
 
     async function loadHazards() {
       try {
         const response = await fetch(
           `${API_BASE_URL}/api/hazards/top-counties`,
-          { signal: controller.signal }
+          {
+            signal: controller.signal,
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+            },
+          }
         );
 
         if (!response.ok) {
@@ -80,74 +206,88 @@ function App() {
 
     loadHazards();
     return () => controller.abort();
-  }, []);
+  }, [accessToken, currentUser]);
 
-useEffect(() => {
-  const controller = new AbortController();
+  useEffect(() => {
+    if (!accessToken || !currentUser) {
+      return;
+    }
 
-  async function loadUpcomingRenewals() {
-    try {
-      const response = await fetch(
-        `${API_BASE_URL}/api/renewals/upcoming`,
-        { signal: controller.signal }
-      );
+    const controller = new AbortController();
 
-      if (!response.ok) {
-        throw new Error(`Request failed: ${response.status}`);
-      }
-
-      const data = await response.json();
-      const renewalItems = data.items || [];
-      setRenewals(renewalItems);
-
-      const savedReviewEntries = await Promise.all(
-        renewalItems.map(async (renewal) => {
-          try {
-            const reviewResponse = await fetch(
-              `${API_BASE_URL}/api/renewals/${encodeURIComponent(
-                renewal.renewal_id
-              )}/reviews?limit=1`,
-              { signal: controller.signal }
-            );
-
-            if (!reviewResponse.ok) {
-              return null;
-            }
-
-            const reviewData = await reviewResponse.json();
-            const latestReview = reviewData.items?.[0];
-
-            return latestReview
-              ? [renewal.renewal_id, latestReview]
-              : null;
-          } catch (error) {
-            if (error.name !== "AbortError") {
-              return null;
-            }
-            return null;
+    async function loadUpcomingRenewals() {
+      try {
+        const response = await fetch(
+          `${API_BASE_URL}/api/renewals/upcoming`,
+          {
+            signal: controller.signal,
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+            },
           }
-        })
-      );
-
-      if (!controller.signal.aborted) {
-        setReviewResults(
-          Object.fromEntries(savedReviewEntries.filter(Boolean))
         );
-      }
-    } catch (error) {
-      if (error.name !== "AbortError") {
-        setRenewalsError("Upcoming renewals could not be loaded.");
-      }
-    } finally {
-      if (!controller.signal.aborted) {
-        setRenewalsLoading(false);
+
+        if (!response.ok) {
+          throw new Error(`Request failed: ${response.status}`);
+        }
+
+        const data = await response.json();
+        const renewalItems = data.items || [];
+        setRenewals(renewalItems);
+
+        const savedReviewEntries = await Promise.all(
+          renewalItems.map(async (renewal) => {
+            try {
+              const reviewResponse = await fetch(
+                `${API_BASE_URL}/api/renewals/${encodeURIComponent(
+                  renewal.renewal_id
+                )}/reviews?limit=1`,
+                {
+                  signal: controller.signal,
+                  headers: {
+                    Authorization: `Bearer ${accessToken}`,
+                  },
+                }
+              );
+
+              if (!reviewResponse.ok) {
+                return null;
+              }
+
+              const reviewData = await reviewResponse.json();
+              const latestReview = reviewData.items?.[0];
+
+              return latestReview
+                ? [renewal.renewal_id, latestReview]
+                : null;
+            } catch (error) {
+              if (error.name !== "AbortError") {
+                return null;
+              }
+              return null;
+            }
+          })
+        );
+
+        if (!controller.signal.aborted) {
+          setReviewResults(
+            Object.fromEntries(savedReviewEntries.filter(Boolean))
+          );
+        }
+      } catch (error) {
+        if (error.name !== "AbortError") {
+          setRenewalsError("Upcoming renewals could not be loaded.");
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setRenewalsLoading(false);
+        }
       }
     }
-  }
 
-  loadUpcomingRenewals();
-  return () => controller.abort();
-}, []);
+    loadUpcomingRenewals();
+    return () => controller.abort();
+  }, [accessToken, currentUser]);
 
   async function generateReview(renewalId) {
     setReviewLoadingId(renewalId);
@@ -163,6 +303,7 @@ useEffect(() => {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
+            Authorization: `Bearer ${accessToken}`,
           },
         }
       );
@@ -198,6 +339,82 @@ useEffect(() => {
       }).format(summary.total_insured_usd)
     : "-";
 
+  if (authLoading) {
+    return <main style={{ padding: "32px" }}>Checking login...</main>;
+  }
+
+  if (!currentUser) {
+    return (
+      <main
+        style={{
+          minHeight: "100vh",
+          display: "grid",
+          placeItems: "center",
+          padding: "24px",
+          background: "#f3f7f4",
+          fontFamily: "Arial, sans-serif",
+        }}
+      >
+        <form
+          onSubmit={handleLogin}
+          style={{
+            width: "min(100%, 380px)",
+            padding: "28px",
+            background: "white",
+            border: "1px solid #d6e4dc",
+            borderRadius: "10px",
+          }}
+        >
+          <h1>StormShield login</h1>
+          <p>Sign in to open the synthetic demo dashboard.</p>
+
+          <label htmlFor="login-username">Username</label>
+          <input
+            id="login-username"
+            value={loginUsername}
+            onChange={(event) => setLoginUsername(event.target.value)}
+            autoComplete="username"
+            required
+            style={{
+              display: "block",
+              width: "100%",
+              boxSizing: "border-box",
+              margin: "8px 0 16px",
+              padding: "10px",
+            }}
+          />
+
+          <label htmlFor="login-password">Password</label>
+          <input
+            id="login-password"
+            type="password"
+            value={loginPassword}
+            onChange={(event) => setLoginPassword(event.target.value)}
+            autoComplete="current-password"
+            required
+            style={{
+              display: "block",
+              width: "100%",
+              boxSizing: "border-box",
+              margin: "8px 0 16px",
+              padding: "10px",
+            }}
+          />
+
+          {loginError && (
+            <p role="alert" style={{ color: "#a43628" }}>
+              {loginError}
+            </p>
+          )}
+
+          <button type="submit" disabled={loginLoading}>
+            {loginLoading ? "Signing in..." : "Sign in"}
+          </button>
+        </form>
+      </main>
+    );
+  }
+
   return (
     <div className="stormshield-app">
       <header className="app-header">
@@ -213,9 +430,14 @@ useEffect(() => {
           </span>
         </a>
 
-        <div className="header-status" aria-label="Workspace status">
+        <div className="header-status" aria-label="Signed-in user">
           <span className="status-dot" aria-hidden="true" />
-          <span>Workspace ready</span>
+          <span>
+            {currentUser.username} ({currentUser.role.replaceAll("_", " ")})
+          </span>
+          <button type="button" onClick={handleLogout}>
+            Log out
+          </button>
         </div>
       </header>
 
@@ -369,8 +591,7 @@ useEffect(() => {
                 renewals.map((renewal) => {
                   const review = reviewResults[renewal.renewal_id];
                   const reviewError = reviewErrors[renewal.renewal_id];
-                  const isLoading =
-                    reviewLoadingId === renewal.renewal_id;
+                  const isLoading = reviewLoadingId === renewal.renewal_id;
                   const guidelineSections =
                     review?.evidence?.guidelines?.guideline_sections || [];
 
@@ -471,7 +692,12 @@ useEffect(() => {
                               <strong>Retrieved guideline sections</strong>
                             </p>
                             {guidelineSections.length > 0 ? (
-                              <ul style={{ margin: "4px 0 12px", paddingLeft: "20px" }}>
+                              <ul
+                                style={{
+                                  margin: "4px 0 12px",
+                                  paddingLeft: "20px",
+                                }}
+                              >
                                 {guidelineSections.map((section) => (
                                   <li
                                     key={`${section.source_document}-${section.chunk_index}`}

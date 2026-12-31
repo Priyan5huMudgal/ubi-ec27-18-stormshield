@@ -38,3 +38,15 @@ CREATE TABLE IF NOT EXISTS audit_log (
 
 CREATE INDEX IF NOT EXISTS audit_log_renewal_date_idx
     ON audit_log (renewal_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS users (
+    user_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    username text NOT NULL UNIQUE
+        CHECK (length(trim(username)) > 0),
+    password_hash text NOT NULL
+        CHECK (length(trim(password_hash)) > 0),
+    role text NOT NULL
+        CHECK (role IN ('underwriter', 'senior_reviewer', 'admin')),
+    is_active boolean NOT NULL DEFAULT true,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
