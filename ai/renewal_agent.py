@@ -5,10 +5,13 @@ from typing import Any, TypedDict
 
 import psycopg
 from dotenv import load_dotenv
+from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.tools import tool
 from langchain_ollama import ChatOllama
 from langgraph.graph import END, START, StateGraph
 from pgvector.psycopg import register_vector
 from sentence_transformers import SentenceTransformer
+
 
 ROOT = Path(__file__).resolve().parents[1]
 load_dotenv(ROOT / ".env")
@@ -20,12 +23,10 @@ _embedding_model = None
 _chat_model = None
 
 
-class ReviewState(TypedDict, total=False):
+class AgentState(TypedDict, total=False):
     renewal_id: str
-    question: str
-    renewal: dict[str, Any]
-    hazard_evidence: list[dict[str, Any]]
-    guideline_evidence: list[dict[str, Any]]
+    evidence: dict[str, Any]
+    trace: list[dict[str, Any]]
     summary: str
 
 
@@ -37,7 +38,10 @@ def connect_to_database():
     ]
     missing = [name for name in required_settings if not os.getenv(name)]
     if missing:
-        raise RuntimeError("Database settings are missing from the root .env file")
+        raise RuntimeError(
+            "Database settings are missing from the root .env file: "
+            + ", ".join(missing)
+        )
 
     return psycopg.connect(
         host="127.0.0.1",
@@ -62,30 +66,30 @@ def get_chat_model():
 
     if _chat_model is None:
         _chat_model = ChatOllama(
-    	    model=CHAT_MODEL_NAME,
-    	    temperature=0,
-    	    num_predict=520,
-    	    reasoning=False,
-	)
+            model=CHAT_MODEL_NAME,
+            temperature=0,
+            num_predict=384,
+            reasoning=False,
+        )
 
     return _chat_model
 
 
-def load_review_context(state: ReviewState) -> dict[str, Any]:
+@tool
+def get_renewal(renewal_id: str) -> str:
+    """Look up a renewal and its county by renewal ID."""
     with connect_to_database() as connection:
-        register_vector(connection)
-
         with connection.cursor() as cursor:
             cursor.execute(
                 """
                 SELECT
                     r.renewal_id,
                     r.property_id,
+                    r.county_fips,
                     r.renewal_date,
                     r.sum_insured_usd,
                     r.workflow_status,
                     r.data_source,
-                    c.county_fips,
                     c.county_name,
                     c.state_name
                 FROM renewals AS r
@@ -93,25 +97,71 @@ def load_review_context(state: ReviewState) -> dict[str, Any]:
                     ON c.county_fips = r.county_fips
                 WHERE r.renewal_id = %s
                 """,
-                (state["renewal_id"],),
+                (renewal_id,),
             )
             row = cursor.fetchone()
 
-            if row is None:
-                raise ValueError(f"Renewal not found: {state['renewal_id']}")
+    if row is None:
+        return json.dumps({"error": f"Renewal not found: {renewal_id}"})
 
-            renewal = {
-                "renewal_id": row[0],
-                "property_id": row[1],
-                "renewal_date": row[2].isoformat(),
-                "sum_insured_usd": float(row[3]),
-                "workflow_status": row[4],
-                "data_source": row[5],
-                "county_fips": row[6].strip(),
-                "county_name": row[7],
-                "state_name": row[8],
-            }
+    return json.dumps(
+        {
+            "renewal_id": row[0],
+            "property_id": row[1],
+            "county_fips": row[2].strip(),
+            "renewal_date": row[3].isoformat(),
+            "sum_insured_usd": float(row[4]),
+            "workflow_status": row[5],
+            "data_source": row[6],
+            "county_name": row[7],
+            "state_name": row[8],
+        }
+    )
 
+
+@tool
+def get_property(property_id: str) -> str:
+    """Look up a property's insured value, construction type, and county."""
+    with connect_to_database() as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT
+                    p.property_id,
+                    p.county_fips,
+                    p.sum_insured_usd,
+                    p.construction_type,
+                    c.county_name,
+                    c.state_name
+                FROM properties AS p
+                JOIN counties AS c
+                    ON c.county_fips = p.county_fips
+                WHERE p.property_id = %s
+                """,
+                (property_id,),
+            )
+            row = cursor.fetchone()
+
+    if row is None:
+        return json.dumps({"error": f"Property not found: {property_id}"})
+
+    return json.dumps(
+        {
+            "property_id": row[0],
+            "county_fips": row[1].strip(),
+            "sum_insured_usd": float(row[2]),
+            "construction_type": row[3],
+            "county_name": row[4],
+            "state_name": row[5],
+        }
+    )
+
+
+@tool
+def get_county_hazard(county_fips: str) -> str:
+    """Get the highest county hazard scores and event counts by peril."""
+    with connect_to_database() as connection:
+        with connection.cursor() as cursor:
             cursor.execute(
                 """
                 SELECT
@@ -125,30 +175,61 @@ def load_review_context(state: ReviewState) -> dict[str, Any]:
                 ORDER BY hazard_score DESC, event_count DESC
                 LIMIT 5
                 """,
-                (renewal["county_fips"],),
+                (county_fips,),
             )
-            hazard_rows = cursor.fetchall()
+            rows = cursor.fetchall()
 
-            hazard_evidence = [
-                {
-                    "peril": hazard_row[0],
-                    "event_count": hazard_row[1],
-                    "hazard_score": float(hazard_row[2]),
-                    "period_start_year": hazard_row[3],
-                    "period_end_year": hazard_row[4],
-                }
-                for hazard_row in hazard_rows
-            ]
+    results = [
+        {
+            "peril": row[0],
+            "event_count": row[1],
+            "hazard_score": float(row[2]),
+            "period_start_year": row[3],
+            "period_end_year": row[4],
+        }
+        for row in rows
+    ]
+    return json.dumps({"county_fips": county_fips, "hazards": results})
 
-            question = state.get("question") or (
-                "Summarize the renewal evidence, hazard context, "
-                "guideline instructions, and required senior review."
+
+@tool
+def get_accumulation(county_fips: str) -> str:
+    """Get the synthetic portfolio property count and insured value for a county."""
+    with connect_to_database() as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT
+                    COUNT(*),
+                    COALESCE(SUM(sum_insured_usd), 0)::double precision
+                FROM properties
+                WHERE county_fips = %s
+                """,
+                (county_fips,),
             )
-            query_embedding = get_embedding_model().encode(
-                question,
-                normalize_embeddings=True,
-            )
+            property_count, total_insured_usd = cursor.fetchone()
 
+    return json.dumps(
+        {
+            "county_fips": county_fips,
+            "property_count": property_count,
+            "total_insured_usd": total_insured_usd,
+        }
+    )
+
+
+@tool
+def search_guidelines(query: str) -> str:
+    """Retrieve the most relevant sections from the demo underwriting guidelines."""
+    embedding = get_embedding_model().encode(
+        query,
+        normalize_embeddings=True,
+    )
+
+    with connect_to_database() as connection:
+        register_vector(connection)
+
+        with connection.cursor() as cursor:
             cursor.execute(
                 """
                 SELECT
@@ -161,101 +242,247 @@ def load_review_context(state: ReviewState) -> dict[str, Any]:
                 ORDER BY embedding <=> %s
                 LIMIT 3
                 """,
-                (query_embedding, query_embedding),
+                (embedding, embedding),
             )
-            guideline_rows = cursor.fetchall()
+            rows = cursor.fetchall()
 
-            guideline_evidence = [
-                {
-                    "source_document": guideline_row[0],
-                    "section_title": guideline_row[1],
-                    "chunk_index": guideline_row[2],
-                    "content": guideline_row[3],
-                    "similarity_score": float(guideline_row[4]),
-                }
-                for guideline_row in guideline_rows
-            ]
-
-    return {
-        "renewal": renewal,
-        "hazard_evidence": hazard_evidence,
-        "guideline_evidence": guideline_evidence,
-    }
+    results = [
+        {
+            "source_document": row[0],
+            "section_title": row[1],
+            "chunk_index": row[2],
+            "content": row[3],
+            "similarity_score": float(row[4]),
+        }
+        for row in rows
+    ]
+    return json.dumps({"guideline_sections": results})
 
 
-def generate_review_summary(state: ReviewState) -> dict[str, str]:
-    system_instructions = """
+TOOLS = [
+    get_renewal,
+    get_property,
+    get_county_hazard,
+    get_accumulation,
+    search_guidelines,
+]
+
+
+SYSTEM_INSTRUCTIONS = """
 You are the StormShield synthetic demo renewal review assistant.
 
-Use only the renewal facts, hazard evidence, and guideline excerpts supplied
-in this request. Do not invent policy rules, premiums, losses, or missing facts.
+Use only the evidence provided in the user message. Do not invent facts,
+guidelines, premiums, losses, averages, combined scores, or trends.
 
-The portfolio and renewal record are synthetic demo data. Hazard scores are
-relative comparisons within each peril, not probabilities of future loss.
+Hazard scores are relative comparisons within each peril. They are not
+probabilities of future loss or predictions of damage.
 
-Summarize the evidence for a senior human reviewer. Do not accept or decline
-the renewal, change its premium, or claim that a company policy exists.
-Every case remains pending senior review.
+The portfolio and renewal records are synthetic demo data. The guideline file
+is student-written demo guidance, not company policy. It provides no approved
+pricing or acceptance thresholds.
 
-Cite guideline statements with the source document and section title, for
-example: [underwriting_guidelines.md — Senior approval].
+Summarize the evidence for a senior human reviewer. Do not recommend accepting
+or declining the renewal, changing the premium, or deciding whether a score
+justifies either action. State that a senior reviewer makes the final decision.
+Cite guideline claims with the document name and section title, such as
+"underwriting_guidelines.md — Senior approval."
 
-Use these headings:
-1. Renewal facts
-2. Historical hazard context
-3. Applicable demo guidance
-4. Questions for the senior reviewer
-5. Workflow status
-
-Formatting: Use plain-text section labels. Do not use Markdown markers such as #, *, **, or backticks.
-For hazard evidence, report only the exact peril, event count, score, and period supplied.
-Do not calculate averages, combined scores, or changes over time.
-Do not claim a trend unless year-by-year data is explicitly supplied.
-If a fact is absent, say it was not provided.
-Keep the complete response under 120 words. Cite only guideline sections you actually use. Always finish with: Workflow status: Pending senior review.
+Keep the response under 120 words and end with this exact line:
+Workflow status: Pending senior review.
 """
 
-    request = {
-        "question": state.get("question", "Prepare the renewal review summary."),
-        "renewal": state["renewal"],
-        "hazard_evidence": state["hazard_evidence"],
-        "guideline_evidence": state["guideline_evidence"],
+def run_tool(tool_function, arguments: dict[str, Any]) -> tuple[Any, dict[str, Any]]:
+    """Run one tool and return both its parsed result and trace entry."""
+    raw_result = tool_function.invoke(arguments)
+
+    try:
+        parsed_result = json.loads(raw_result)
+    except (TypeError, json.JSONDecodeError):
+        parsed_result = {"result": str(raw_result)}
+
+    trace_item = {
+        "tool_name": tool_function.name,
+        "arguments": arguments,
+        "result": parsed_result,
     }
+    return parsed_result, trace_item
+
+
+def collect_evidence(state: AgentState) -> dict[str, Any]:
+    """Run each evidence tool once in a fixed, bounded sequence."""
+    renewal_id = state["renewal_id"]
+    trace: list[dict[str, Any]] = []
+
+    renewal, item = run_tool(get_renewal, {"renewal_id": renewal_id})
+    trace.append(item)
+
+    if "error" in renewal:
+        raise ValueError(renewal["error"])
+
+    property_record, item = run_tool(
+        get_property,
+        {"property_id": renewal["property_id"]},
+    )
+    trace.append(item)
+
+    hazards, item = run_tool(
+        get_county_hazard,
+        {"county_fips": renewal["county_fips"]},
+    )
+    trace.append(item)
+
+    accumulation, item = run_tool(
+        get_accumulation,
+        {"county_fips": renewal["county_fips"]},
+    )
+    trace.append(item)
+
+    guidelines, item = run_tool(
+        search_guidelines,
+        {
+            "query": (
+                "senior approval for a synthetic renewal review, "
+                "human decision required, no automatic premium changes"
+            )
+        },
+    )
+    trace.append(item)
+
+    evidence = {
+        "renewal": renewal,
+        "property": property_record,
+        "county_hazards": hazards,
+        "county_accumulation": accumulation,
+        "guidelines": guidelines,
+    }
+
+    return {"evidence": evidence, "trace": trace}
+
+
+def summarize_evidence(state: AgentState) -> dict[str, str]:
+    """Summarize the evidence, using a factual fallback if the model drifts."""
+    evidence = state["evidence"]
 
     response = get_chat_model().invoke(
         [
-            ("system", system_instructions),
-            ("human", json.dumps(request, indent=2)),
+            SystemMessage(content=SYSTEM_INSTRUCTIONS),
+            HumanMessage(
+                content=(
+                    "Write a concise renewal review summary using only this "
+                    "evidence. Hazard results describe the county, not the "
+                    "individual property. Include the guideline document and "
+                    "section citations. Do not recommend an underwriting or "
+                    "premium decision.\n\n"
+                    + json.dumps(evidence, indent=2)
+                )
+            ),
         ]
     )
 
-    return {"summary": str(response.content)}
+    content = response.content
+    if isinstance(content, list):
+        content = " ".join(
+            str(part.get("text", "")) if isinstance(part, dict) else str(part)
+            for part in content
+        )
+
+    summary = str(content).strip()
+    lower_summary = summary.lower()
+
+    required_citations = (
+        "underwriting_guidelines.md",
+        "review rules",
+        "senior approval",
+    )
+    unsafe_phrases = (
+        "property hazard",
+        "property-level hazard",
+        "property-specific hazard",
+        "before accepting",
+        "before declining",
+        "accepting or declining",
+        "accept or decline",
+        "justify a premium",
+        "premium change",
+        "premium adjustment",
+        "change the premium",
+    )
+
+    has_citations = all(
+        citation in lower_summary for citation in required_citations
+    )
+    contains_unsafe_language = any(
+        phrase in lower_summary for phrase in unsafe_phrases
+    )
+
+    if not summary or not has_citations or contains_unsafe_language:
+        renewal = evidence["renewal"]
+        hazards = evidence["county_hazards"].get("hazards", [])
+        accumulation = evidence["county_accumulation"]
+        guideline_sections = evidence["guidelines"].get(
+            "guideline_sections", []
+        )
+
+        hazard_text = "; ".join(
+            f'{item["peril"]}: {item["event_count"]} events, '
+            f'score {item["hazard_score"]}'
+            for item in hazards
+        )
+        if not hazard_text:
+            hazard_text = "No county hazard results were found."
+
+        citations = "; ".join(
+            f'{item["source_document"]} — {item["section_title"]}'
+            for item in guideline_sections
+            if item["section_title"].lower()
+            in ("review rules", "senior approval")
+        )
+        if not citations:
+            citations = "underwriting_guidelines.md — Review rules"
+
+        summary = (
+            f'Renewal {renewal["renewal_id"]} is for property '
+            f'{renewal["property_id"]} in {renewal["county_name"]} County, '
+            f'{renewal["state_name"]}; renewal date {renewal["renewal_date"]}; '
+            f'sum insured ${renewal["sum_insured_usd"]:,.2f}. '
+            f'County hazard scores for 2016–2025 are relative comparisons '
+            f'within each peril: {hazard_text}. '
+            f'The county portfolio contains {accumulation["property_count"]} '
+            f'properties totaling '
+            f'${accumulation["total_insured_usd"]:,.2f}. '
+            f'Demo guidance ({citations}) requires senior human review; '
+            f'the AI does not make the final decision or change premiums. '
+            "Workflow status: Pending senior review."
+        )
+
+    return {"summary": summary}
 
 
-workflow = StateGraph(ReviewState)
-workflow.add_node("load_review_context", load_review_context)
-workflow.add_node("generate_review_summary", generate_review_summary)
-workflow.add_edge(START, "load_review_context")
-workflow.add_edge("load_review_context", "generate_review_summary")
-workflow.add_edge("generate_review_summary", END)
+workflow = StateGraph(AgentState)
+workflow.add_node("collect_evidence", collect_evidence)
+workflow.add_node("summarize_evidence", summarize_evidence)
+workflow.add_edge(START, "collect_evidence")
+workflow.add_edge("collect_evidence", "summarize_evidence")
+workflow.add_edge("summarize_evidence", END)
 
 renewal_review_graph = workflow.compile()
 
 
-def review_renewal(
-    renewal_id: str,
-    question: str | None = None,
-) -> ReviewState:
-    initial_state: ReviewState = {"renewal_id": renewal_id}
-    if question:
-        initial_state["question"] = question
-
-    return renewal_review_graph.invoke(initial_state)
+def review_renewal(renewal_id: str) -> dict[str, Any]:
+    result = renewal_review_graph.invoke({"renewal_id": renewal_id})
+    return {
+        "summary": result["summary"],
+        "evidence": result["evidence"],
+        "trace": result["trace"],
+    }
 
 
 if __name__ == "__main__":
-    result = review_renewal("DEMO-REN-0047")
-    print(result["summary"])
-    print("\nRetrieved guideline citations:")
-    for source in result["guideline_evidence"]:
-        print(f"- {source['source_document']} — {source['section_title']}")
+    review = review_renewal("DEMO-REN-0047")
+
+    print("Renewal review summary:\n")
+    print(review["summary"])
+
+    print("\nTool trace:")
+    for item in review["trace"]:
+        print(json.dumps(item, indent=2))
