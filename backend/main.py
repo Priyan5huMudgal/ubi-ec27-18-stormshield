@@ -1,7 +1,4 @@
 from typing import Literal
-
-from pydantic import BaseModel, Field
-
 import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -14,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from pgvector.psycopg import register_vector
 from psycopg.types.json import Jsonb
+from pydantic import BaseModel, Field
 from pwdlib import PasswordHash
 from sentence_transformers import SentenceTransformer
 
@@ -26,6 +24,11 @@ app = FastAPI(title="StormShield API")
 _embedding_model = None
 _password_hash = PasswordHash.recommended()
 _oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
+
+
+class ReviewDecisionRequest(BaseModel):
+    decision: Literal["approved", "declined", "referred"]
+    note: str = Field(min_length=10, max_length=2000)
 
 
 def create_access_token(username: str, role: str) -> tuple[str, int]:
@@ -158,9 +161,6 @@ def require_role(required_role: str):
 
     return check_role
 
-class ReviewDecisionRequest(BaseModel):
-    decision: Literal["approved", "declined", "referred"]
-    note: str = Field(min_length=10, max_length=2000)
 
 app.add_middleware(
     CORSMiddleware,
@@ -313,6 +313,119 @@ def top_hazard_counties(
         ]
     }
 
+
+@app.get("/api/hazards")
+def search_hazards(
+    q: str = Query(default="", max_length=100),
+    peril: str | None = Query(default=None, max_length=100),
+    limit: int = Query(default=25, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    current_user: dict = Depends(get_current_user),
+):
+    search_text = q.strip()
+    search_pattern = f"%{search_text}%"
+    peril_filter = peril or ""
+
+    try:
+        with connect_to_database() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT COUNT(*)
+                    FROM hazard_scores AS h
+                    JOIN counties AS c
+                        ON c.county_fips = h.county_fips
+                    WHERE (
+                        %s = ''
+                        OR c.county_name ILIKE %s
+                        OR c.state_name ILIKE %s
+                        OR trim(c.county_fips) ILIKE %s
+                    )
+                    AND (%s = '' OR h.peril = %s)
+                    """,
+                    (
+                        search_text,
+                        search_pattern,
+                        search_pattern,
+                        search_pattern,
+                        peril_filter,
+                        peril_filter,
+                    ),
+                )
+                total = cursor.fetchone()[0]
+
+                cursor.execute(
+                    """
+                    SELECT
+                        c.county_fips,
+                        c.county_name,
+                        c.state_name,
+                        h.peril,
+                        h.hazard_score,
+                        h.event_count,
+                        h.period_start_year,
+                        h.period_end_year
+                    FROM hazard_scores AS h
+                    JOIN counties AS c
+                        ON c.county_fips = h.county_fips
+                    WHERE (
+                        %s = ''
+                        OR c.county_name ILIKE %s
+                        OR c.state_name ILIKE %s
+                        OR trim(c.county_fips) ILIKE %s
+                    )
+                    AND (%s = '' OR h.peril = %s)
+                    ORDER BY
+                        h.hazard_score DESC,
+                        h.event_count DESC,
+                        c.state_name,
+                        c.county_name
+                    LIMIT %s OFFSET %s
+                    """,
+                    (
+                        search_text,
+                        search_pattern,
+                        search_pattern,
+                        search_pattern,
+                        peril_filter,
+                        peril_filter,
+                        limit,
+                        offset,
+                    ),
+                )
+                rows = cursor.fetchall()
+
+                cursor.execute(
+                    """
+                    SELECT DISTINCT peril
+                    FROM hazard_scores
+                    ORDER BY peril
+                    """
+                )
+                available_perils = [row[0] for row in cursor.fetchall()]
+    except Exception as error:
+        raise HTTPException(
+            status_code=503,
+            detail="Could not search county hazard scores",
+        ) from error
+
+    return {
+        "items": [
+            {
+                "county_fips": row[0].strip(),
+                "county_name": row[1],
+                "state_name": row[2],
+                "peril": row[3],
+                "hazard_score": float(row[4]),
+                "event_count": row[5],
+                "period_start_year": row[6],
+                "period_end_year": row[7],
+            }
+            for row in rows
+        ],
+        "total": total,
+        "available_perils": available_perils,
+    }
 
 @app.get("/api/renewals/upcoming")
 def upcoming_renewals(
@@ -559,9 +672,8 @@ def get_saved_renewal_reviews(
         ]
     }
 
-@app.post(
-    "/api/renewals/{renewal_id}/reviews/{review_id}/decision"
-)
+
+@app.post("/api/renewals/{renewal_id}/reviews/{review_id}/decision")
 def record_senior_decision(
     renewal_id: str,
     review_id: int,
