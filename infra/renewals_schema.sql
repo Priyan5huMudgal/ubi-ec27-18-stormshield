@@ -50,3 +50,8 @@ CREATE TABLE IF NOT EXISTS users (
     is_active boolean NOT NULL DEFAULT true,
     created_at timestamptz NOT NULL DEFAULT now()
 );
+
+ALTER TABLE renewal_reviews
+    ADD COLUMN IF NOT EXISTS decision_note text,
+    ADD COLUMN IF NOT EXISTS decided_by text REFERENCES users(username),
+    ADD COLUMN IF NOT EXISTS decided_at timestamptz;

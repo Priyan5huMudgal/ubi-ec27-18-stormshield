@@ -1,3 +1,7 @@
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
 import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -154,6 +158,9 @@ def require_role(required_role: str):
 
     return check_role
 
+class ReviewDecisionRequest(BaseModel):
+    decision: Literal["approved", "declined", "referred"]
+    note: str = Field(min_length=10, max_length=2000)
 
 app.add_middleware(
     CORSMiddleware,
@@ -550,4 +557,117 @@ def get_saved_renewal_reviews(
             }
             for row in rows
         ]
+    }
+
+@app.post(
+    "/api/renewals/{renewal_id}/reviews/{review_id}/decision"
+)
+def record_senior_decision(
+    renewal_id: str,
+    review_id: int,
+    request: ReviewDecisionRequest,
+    current_user: dict = Depends(require_role("senior_reviewer")),
+):
+    note = request.note.strip()
+    if len(note) < 10:
+        raise HTTPException(
+            status_code=422,
+            detail="The decision note must contain at least 10 non-space characters",
+        )
+
+    try:
+        with connect_to_database() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT review_status
+                    FROM renewal_reviews
+                    WHERE review_id = %s AND renewal_id = %s
+                    FOR UPDATE
+                    """,
+                    (review_id, renewal_id),
+                )
+                row = cursor.fetchone()
+
+                if row is None:
+                    raise HTTPException(
+                        status_code=404,
+                        detail="Review not found for this renewal",
+                    )
+
+                if row[0] != "pending_review":
+                    raise HTTPException(
+                        status_code=409,
+                        detail="A decision has already been recorded for this review",
+                    )
+
+                cursor.execute(
+                    """
+                    UPDATE renewal_reviews
+                    SET
+                        review_status = %s,
+                        decision_note = %s,
+                        decided_by = %s,
+                        decided_at = now()
+                    WHERE review_id = %s AND renewal_id = %s
+                    RETURNING review_status, decided_at
+                    """,
+                    (
+                        request.decision,
+                        note,
+                        current_user["username"],
+                        review_id,
+                        renewal_id,
+                    ),
+                )
+                review_status, decided_at = cursor.fetchone()
+
+                cursor.execute(
+                    """
+                    UPDATE renewals
+                    SET workflow_status = %s
+                    WHERE renewal_id = %s
+                    """,
+                    (request.decision, renewal_id),
+                )
+
+                cursor.execute(
+                    """
+                    INSERT INTO audit_log (
+                        renewal_id,
+                        review_id,
+                        action,
+                        actor,
+                        details
+                    )
+                    VALUES (%s, %s, %s, %s, %s)
+                    """,
+                    (
+                        renewal_id,
+                        review_id,
+                        "senior_decision_recorded",
+                        current_user["username"],
+                        Jsonb(
+                            {
+                                "decision": request.decision,
+                                "note": note,
+                            }
+                        ),
+                    ),
+                )
+    except HTTPException:
+        raise
+    except Exception as error:
+        raise HTTPException(
+            status_code=503,
+            detail="Could not save the senior review decision",
+        ) from error
+
+    return {
+        "review_id": review_id,
+        "renewal_id": renewal_id,
+        "review_status": review_status,
+        "decision_note": note,
+        "decided_by": current_user["username"],
+        "decided_at": decided_at.isoformat(),
     }
