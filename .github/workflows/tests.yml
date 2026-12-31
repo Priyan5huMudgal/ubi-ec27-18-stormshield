@@ -1,0 +1,37 @@
+name: Python tests and coverage
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r backend/requirements.txt coverage
+
+      - name: Run unit tests with coverage
+        run: |
+          python -m coverage run --source=backend,ai,pipelines -m unittest discover -s tests -v
+
+      - name: Require at least 60 percent coverage
+        run: |
+          python -m coverage report --fail-under=60
