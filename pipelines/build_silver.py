@@ -4,8 +4,10 @@ import gzip
 from datetime import date
 from pathlib import Path
 
-from clean_noaa import parse_damage
-
+if __package__:
+    from .clean_noaa import parse_damage
+else:
+    from clean_noaa import parse_damage
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 RAW_FOLDER = PROJECT_ROOT / "data" / "raw" / "noaa"
