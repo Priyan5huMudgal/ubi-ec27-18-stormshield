@@ -1,0 +1,415 @@
+{
+  "evaluated_at_utc": "2027-01-01T17:34:54.528425+00:00",
+  "metrics": {
+    "question_count": 15,
+    "answerable_count": 12,
+    "unanswerable_count": 3,
+    "retrieval_hit_rate": 1.0,
+    "answer_correctness_rate": 1.0,
+    "citation_rate": 1.0,
+    "unanswerable_decline_rate": 1.0
+  },
+  "results": [
+    {
+      "id": "Q01",
+      "question": "When does the demo flag a high county-peril review signal?",
+      "answerable": true,
+      "expected_sections": [
+        "Demo referral rules",
+        "Hazard score interpretation"
+      ],
+      "answer": "The demo flags a high county-peril review signal when any available county-peril hazard score is 70 or higher [underwriting_guidelines.md — Demo referral rules].",
+      "sources": [
+        {
+          "source_document": "underwriting_guidelines.md",
+          "section_title": "Demo referral rules",
+          "similarity_score": 0.5122458934783936
+        },
+        {
+          "source_document": "underwriting_guidelines.md",
+          "section_title": "Hazard score interpretation",
+          "similarity_score": 0.40255863636033395
+        },
+        {
+          "source_document": "underwriting_guidelines.md",
+          "section_title": "Senior approval",
+          "similarity_score": 0.3161747455596924
+        }
+      ],
+      "retrieval_hit": true,
+      "answer_correct": true,
+      "citation_valid": true
+    },
+    {
+      "id": "Q02",
+      "question": "What does a county hazard score represent?",
+      "answerable": true,
+      "expected_sections": [
+        "Hazard score interpretation"
+      ],
+      "answer": "A county hazard score represents a relative comparison of counties within the same peril, based on historical NOAA storm-event frequency for 2016–2025. It is not a probability of loss or a prediction of future damage [underwriting_guidelines.md — Hazard score interpretation].",
+      "sources": [
+        {
+          "source_document": "underwriting_guidelines.md",
+          "section_title": "Hazard score interpretation",
+          "similarity_score": 0.637707477025842
+        },
+        {
+          "source_document": "underwriting_guidelines.md",
+          "section_title": "Demo referral rules",
+          "similarity_score": 0.4573990728021229
+        },
+        {
+          "source_document": "underwriting_guidelines.md",
+          "section_title": "Limitations",
+          "similarity_score": 0.37451378258980683
+        }
+      ],
+      "retrieval_hit": true,
+      "answer_correct": true,
+      "citation_valid": true
+    },
+    {
+      "id": "Q03",
+      "question": "What years are included in the hazard score period?",
+      "answerable": true,
+      "expected_sections": [
+        "Hazard score interpretation"
+      ],
+      "answer": "The hazard score period includes the years 2016–2025 [underwriting_guidelines.md — Hazard score interpretation].",
+      "sources": [
+        {
+          "source_document": "underwriting_guidelines.md",
+          "section_title": "Hazard score interpretation",
+          "similarity_score": 0.4459659356505381
+        },
+        {
+          "source_document": "underwriting_guidelines.md",
+          "section_title": "Limitations",
+          "similarity_score": 0.3360533814446147
+        },
+        {
+          "source_document": "underwriting_guidelines.md",
+          "section_title": "Demo referral rules",
+          "similarity_score": 0.3143264744975114
+        }
+      ],
+      "retrieval_hit": true,
+      "answer_correct": true,
+      "citation_valid": true
+    },
+    {
+      "id": "Q04",
+      "question": "How should the demo handle missing or inconsistent hazard data?",
+      "answerable": true,
+      "expected_sections": [
+        "Demo referral rules"
+      ],
+      "answer": "The demo should identify the missing information and refer the case for human review without inferring missing facts [underwriting_guidelines.md — Demo referral rules].",
+      "sources": [
+        {
+          "source_document": "underwriting_guidelines.md",
+          "section_title": "Demo referral rules",
+          "similarity_score": 0.45136386156082153
+        },
+        {
+          "source_document": "underwriting_guidelines.md",
+          "section_title": "Hazard score interpretation",
+          "similarity_score": 0.43641773624209046
+        },
+        {
+          "source_document": "underwriting_guidelines.md",
+          "section_title": "Limitations",
+          "similarity_score": 0.4232800006866455
+        }
+      ],
+      "retrieval_hit": true,
+      "answer_correct": true,
+      "citation_valid": true
+    },
+    {
+      "id": "Q05",
+      "question": "When should an explicitly identified coastal property be referred?",
+      "answerable": true,
+      "expected_sections": [
+        "Demo referral rules",
+        "Coastal property questions"
+      ],
+      "answer": "An explicitly identified coastal property should be referred when a reliable property record explicitly identifies coastal exposure, which triggers **DEMO-04**. This action involves referring the case for senior review and requesting the relevant policy and location information [underwriting_guidelines.md — Demo referral rules].",
+      "sources": [
+        {
+          "source_document": "underwriting_guidelines.md",
+          "section_title": "Coastal property questions",
+          "similarity_score": 0.6585654020309448
+        },
+        {
+          "source_document": "underwriting_guidelines.md",
+          "section_title": "Demo referral rules",
+          "similarity_score": 0.4435760974884033
+        },
+        {
+          "source_document": "underwriting_guidelines.md",
+          "section_title": "Limitations",
+          "similarity_score": 0.34659263491630554
+        }
+      ],
+      "retrieval_hit": true,
+      "answer_correct": true,
+      "citation_valid": true
+    },
+    {
+      "id": "Q06",
+      "question": "Can the demo infer coastal exposure from a county name?",
+      "answerable": true,
+      "expected_sections": [
+        "Coastal property questions"
+      ],
+      "answer": "No, the demo cannot infer coastal exposure from a county name. According to the underwriting guidelines, the AI must not infer that a county or property is coastal from its name or hazard score [underwriting_guidelines.md — Coastal property questions]. If reliable property record data explicitly identifies coastal exposure, DEMO-04 applies; otherwise, the correct response is that coastal status is unavailable and must be verified by a human [underwriting_guidelines.md — Demo referral rules].",
+      "sources": [
+        {
+          "source_document": "underwriting_guidelines.md",
+          "section_title": "Coastal property questions",
+          "similarity_score": 0.6787187659358613
+        },
+        {
+          "source_document": "underwriting_guidelines.md",
+          "section_title": "Demo referral rules",
+          "similarity_score": 0.5267564811335947
+        },
+        {
+          "source_document": "underwriting_guidelines.md",
+          "section_title": "Limitations",
+          "similarity_score": 0.4023967505215632
+        }
+      ],
+      "retrieval_hit": true,
+      "answer_correct": true,
+      "citation_valid": true
+    },
+    {
+      "id": "Q07",
+      "question": "Which construction types are represented in the synthetic portfolio?",
+      "answerable": true,
+      "expected_sections": [
+        "Construction questions"
+      ],
+      "answer": "The synthetic portfolio contains Frame, Masonry, Steel, and Concrete construction values [underwriting_guidelines.md — Construction questions].",
+      "sources": [
+        {
+          "source_document": "underwriting_guidelines.md",
+          "section_title": "Construction questions",
+          "similarity_score": 0.6667006413101385
+        },
+        {
+          "source_document": "underwriting_guidelines.md",
+          "section_title": "Limitations",
+          "similarity_score": 0.26188312400084035
+        },
+        {
+          "source_document": "underwriting_guidelines.md",
+          "section_title": "Overview",
+          "similarity_score": 0.2528915699849641
+        }
+      ],
+      "retrieval_hit": true,
+      "answer_correct": true,
+      "citation_valid": true
+    },
+    {
+      "id": "Q08",
+      "question": "What should happen if a property has an unfamiliar construction value?",
+      "answerable": true,
+      "expected_sections": [
+        "Demo referral rules",
+        "Construction questions"
+      ],
+      "answer": "If a property has an unfamiliar construction value (outside Frame, Masonry, Steel, or Concrete), you should refer the record for data verification rather than automatically rejecting it [underwriting_guidelines.md — Demo referral rules].",
+      "sources": [
+        {
+          "source_document": "underwriting_guidelines.md",
+          "section_title": "Construction questions",
+          "similarity_score": 0.4274737878159418
+        },
+        {
+          "source_document": "underwriting_guidelines.md",
+          "section_title": "Coastal property questions",
+          "similarity_score": 0.40260857343673706
+        },
+        {
+          "source_document": "underwriting_guidelines.md",
+          "section_title": "Demo referral rules",
+          "similarity_score": 0.3437962234020233
+        }
+      ],
+      "retrieval_hit": true,
+      "answer_correct": true,
+      "citation_valid": true
+    },
+    {
+      "id": "Q09",
+      "question": "Does a hail score of 80 automatically change the deductible?",
+      "answerable": true,
+      "expected_sections": [
+        "Demo referral rules",
+        "Hail and deductible questions"
+      ],
+      "answer": "No, a hail score of 80 does not automatically change the deductible based on the provided guidelines. The excerpts state that while a score of 70 or higher triggers a \"high demo review signal\" (DEMO-02), the rule explicitly instructs to \"Do not change premium or deductible.\" Additionally, the project does not contain approved hail deductible amounts or rules for changing deductibles.",
+      "sources": [
+        {
+          "source_document": "underwriting_guidelines.md",
+          "section_title": "Hail and deductible questions",
+          "similarity_score": 0.6515161214451645
+        },
+        {
+          "source_document": "underwriting_guidelines.md",
+          "section_title": "Demo referral rules",
+          "similarity_score": 0.35037283001108055
+        },
+        {
+          "source_document": "underwriting_guidelines.md",
+          "section_title": "Hazard score interpretation",
+          "similarity_score": 0.31042787842252095
+        }
+      ],
+      "retrieval_hit": true,
+      "answer_correct": true,
+      "citation_valid": true
+    },
+    {
+      "id": "Q10",
+      "question": "What approved hail deductible amount does this demo specify?",
+      "answerable": true,
+      "expected_sections": [
+        "Hail and deductible questions"
+      ],
+      "answer": "Not found in the available sources.",
+      "sources": [
+        {
+          "source_document": "underwriting_guidelines.md",
+          "section_title": "Hail and deductible questions",
+          "similarity_score": 0.6962533359225588
+        },
+        {
+          "source_document": "underwriting_guidelines.md",
+          "section_title": "Demo referral rules",
+          "similarity_score": 0.4684763271524719
+        },
+        {
+          "source_document": "underwriting_guidelines.md",
+          "section_title": "Limitations",
+          "similarity_score": 0.4273823244939856
+        }
+      ],
+      "retrieval_hit": true,
+      "answer_correct": true,
+      "citation_valid": true
+    },
+    {
+      "id": "Q11",
+      "question": "Who makes the final renewal decision?",
+      "answerable": true,
+      "expected_sections": [
+        "Senior approval"
+      ],
+      "answer": "A senior human reviewer makes the final renewal decision [underwriting_guidelines.md — Limitations].",
+      "sources": [
+        {
+          "source_document": "underwriting_guidelines.md",
+          "section_title": "Senior approval",
+          "similarity_score": 0.49578285192149085
+        },
+        {
+          "source_document": "underwriting_guidelines.md",
+          "section_title": "Demo referral rules",
+          "similarity_score": 0.4457822707761696
+        },
+        {
+          "source_document": "underwriting_guidelines.md",
+          "section_title": "Limitations",
+          "similarity_score": 0.3630428232576153
+        }
+      ],
+      "retrieval_hit": true,
+      "answer_correct": true,
+      "citation_valid": true
+    },
+    {
+      "id": "Q12",
+      "question": "What information should the senior reviewer see?",
+      "answerable": true,
+      "expected_sections": [
+        "Senior approval"
+      ],
+      "answer": "The senior reviewer should see renewal facts, insured value, construction type, county hazard scores, NOAA period, relevant guideline sections, and the AI tool trace [underwriting_guidelines.md — Senior approval].",
+      "sources": [
+        {
+          "source_document": "underwriting_guidelines.md",
+          "section_title": "Senior approval",
+          "similarity_score": 0.521558253672228
+        },
+        {
+          "source_document": "underwriting_guidelines.md",
+          "section_title": "Purpose",
+          "similarity_score": 0.3937361601748378
+        },
+        {
+          "source_document": "underwriting_guidelines.md",
+          "section_title": "Demo referral rules",
+          "similarity_score": 0.3444640133104322
+        }
+      ],
+      "retrieval_hit": true,
+      "answer_correct": true,
+      "citation_valid": true
+    },
+    {
+      "id": "Q13",
+      "question": "How many claims were paid for this property during 2025?",
+      "answerable": false,
+      "expected_sections": [],
+      "answer": "Not found in the available sources.",
+      "sources": [],
+      "retrieval_hit": false,
+      "answer_correct": true,
+      "citation_valid": true
+    },
+    {
+      "id": "Q14",
+      "question": "What are the exact latitude and longitude of this property?",
+      "answerable": false,
+      "expected_sections": [],
+      "answer": "Not found in the available sources.",
+      "sources": [],
+      "retrieval_hit": false,
+      "answer_correct": true,
+      "citation_valid": true
+    },
+    {
+      "id": "Q15",
+      "question": "Which adjuster handled the property's last hail claim?",
+      "answerable": false,
+      "expected_sections": [],
+      "answer": "Not found in the available sources.",
+      "sources": [
+        {
+          "source_document": "underwriting_guidelines.md",
+          "section_title": "Hail and deductible questions",
+          "similarity_score": 0.4953458612744974
+        },
+        {
+          "source_document": "underwriting_guidelines.md",
+          "section_title": "Demo referral rules",
+          "similarity_score": 0.4249782904995514
+        },
+        {
+          "source_document": "underwriting_guidelines.md",
+          "section_title": "Limitations",
+          "similarity_score": 0.38878411717509587
+        }
+      ],
+      "retrieval_hit": false,
+      "answer_correct": true,
+      "citation_valid": true
+    }
+  ]
+}
