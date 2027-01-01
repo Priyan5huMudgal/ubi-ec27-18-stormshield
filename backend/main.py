@@ -30,6 +30,8 @@ class ReviewDecisionRequest(BaseModel):
     decision: Literal["approved", "declined", "referred"]
     note: str = Field(min_length=10, max_length=2000)
 
+class GuidelineQuestionRequest(BaseModel):
+    question: str = Field(min_length=3, max_length=1000)
 
 def create_access_token(username: str, role: str) -> tuple[str, int]:
     secret = os.getenv("JWT_SECRET_KEY")
@@ -90,8 +92,8 @@ def connect_to_database():
         )
 
     return psycopg.connect(
-        host="127.0.0.1",
-        port=5433,
+        host=os.getenv("POSTGRES_HOST", "127.0.0.1"),
+        port=int(os.getenv("POSTGRES_PORT", "5433")),
         dbname=os.environ["POSTGRES_DB"],
         user=os.environ["POSTGRES_USER"],
         password=os.environ["POSTGRES_PASSWORD"],
@@ -524,6 +526,117 @@ def search_guidelines(
         ]
     }
 
+@app.post("/api/chat")
+def ask_guidelines(
+    request: GuidelineQuestionRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    question = request.question.strip()
+    if len(question) < 3:
+        raise HTTPException(
+            status_code=422,
+            detail="Question must contain at least 3 non-space characters",
+        )
+
+    try:
+        query_embedding = get_embedding_model().encode(
+            question,
+            normalize_embeddings=True,
+        )
+
+        with connect_to_database() as connection:
+            register_vector(connection)
+
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT
+                        source_document,
+                        section_title,
+                        content,
+                        1 - (embedding <=> %s) AS similarity_score
+                    FROM guideline_chunks
+                    ORDER BY embedding <=> %s
+                    LIMIT 3
+                    """,
+                    (query_embedding, query_embedding),
+                )
+                rows = cursor.fetchall()
+    except Exception as error:
+        raise HTTPException(
+            status_code=503,
+            detail="Could not retrieve guideline information",
+        ) from error
+
+    if not rows or float(rows[0][3]) < 0.38:
+        return {
+            "question": question,
+            "answer": "Not found in the available sources.",
+            "sources": [],
+        }
+
+    sources = [
+        {
+            "source_document": row[0],
+            "section_title": row[1],
+            "similarity_score": float(row[3]),
+        }
+        for row in rows
+    ]
+
+    context = "\n\n".join(
+        f"Source: {row[0]} — {row[1]}\n{row[2]}"
+        for row in rows
+    )
+
+    try:
+        from langchain_core.messages import HumanMessage, SystemMessage
+        from langchain_ollama import ChatOllama
+
+        model = ChatOllama(
+    	    model="qwen3.5:4b",
+	    base_url=os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434"),
+    	    temperature=0,
+    	    num_predict=160,
+    	    reasoning=False,
+	)
+        response = model.invoke(
+            [
+                SystemMessage(
+    			content=(
+        			"You answer questions using only the supplied synthetic demo "
+        			"guideline excerpts. First check whether an excerpt directly gives "
+        			"the answer. If it does, answer briefly and cite the document and "
+        			"section, for example [underwriting_guidelines.md — Demo referral "
+        			"rules]. Do not refuse when the answer is explicitly present. "
+        			"If the excerpts do not contain the answer, reply exactly: "
+        			"'Not found in the available sources.' Do not invent rules or "
+        			"present demo guidance as company policy."
+    			)
+		),
+                HumanMessage(
+                    content=(
+                        f"Question: {question}\n\n"
+                        f"Retrieved guideline excerpts:\n{context}"
+                    )
+                ),
+            ]
+        )
+        answer = str(response.content).strip()
+    except Exception as error:
+        raise HTTPException(
+            status_code=503,
+            detail="Could not generate a guideline-grounded answer",
+        ) from error
+
+    if not answer:
+        answer = "Not found in the available sources."
+
+    return {
+        "question": question,
+        "answer": answer,
+        "sources": sources,
+    }
 
 @app.post("/api/renewals/{renewal_id}/review")
 def run_renewal_review(

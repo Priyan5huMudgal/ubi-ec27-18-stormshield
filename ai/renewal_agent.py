@@ -44,8 +44,8 @@ def connect_to_database():
         )
 
     return psycopg.connect(
-        host="127.0.0.1",
-        port=5433,
+        host=os.getenv("POSTGRES_HOST", "127.0.0.1"),
+        port=int(os.getenv("POSTGRES_PORT", "5433")),
         dbname=os.environ["POSTGRES_DB"],
         user=os.environ["POSTGRES_USER"],
         password=os.environ["POSTGRES_PASSWORD"],
@@ -67,6 +67,10 @@ def get_chat_model():
     if _chat_model is None:
         _chat_model = ChatOllama(
             model=CHAT_MODEL_NAME,
+	    base_url=os.getenv(
+                "OLLAMA_BASE_URL",
+                "http://127.0.0.1:11434",
+            ),
             temperature=0,
             num_predict=384,
             reasoning=False,

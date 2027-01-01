@@ -1,0 +1,107 @@
+[
+  {
+    "id": "Q01",
+    "question": "When does the demo flag a high county-peril review signal?",
+    "answerable": true,
+    "expected_sections": ["Demo referral rules", "Hazard score interpretation"],
+    "expected_answer": "A score of 70 or higher is a fictional demo review signal and is referred to a senior reviewer."
+  },
+  {
+    "id": "Q02",
+    "question": "What does a county hazard score represent?",
+    "answerable": true,
+    "expected_sections": ["Hazard score interpretation"],
+    "expected_answer": "It is a relative comparison within the same peril based on historical storm-event frequency, not a probability or forecast."
+  },
+  {
+    "id": "Q03",
+    "question": "What years are included in the hazard score period?",
+    "answerable": true,
+    "expected_sections": ["Hazard score interpretation"],
+    "expected_answer": "The historical NOAA period is 2016 through 2025."
+  },
+  {
+    "id": "Q04",
+    "question": "How should the demo handle missing or inconsistent hazard data?",
+    "answerable": true,
+    "expected_sections": ["Demo referral rules"],
+    "expected_answer": "Identify the missing information and refer the case for human review; do not infer missing facts."
+  },
+  {
+    "id": "Q05",
+    "question": "When should an explicitly identified coastal property be referred?",
+    "answerable": true,
+    "expected_sections": ["Demo referral rules", "Coastal property questions"],
+    "expected_answer": "When a verified property record explicitly identifies coastal exposure; refer it and request relevant policy and location information."
+  },
+  {
+    "id": "Q06",
+    "question": "Can the demo infer coastal exposure from a county name?",
+    "answerable": true,
+    "expected_sections": ["Coastal property questions"],
+    "expected_answer": "No. The demo has no coastal classification and must not infer it from a county name or hazard score."
+  },
+  {
+    "id": "Q07",
+    "question": "Which construction types are represented in the synthetic portfolio?",
+    "answerable": true,
+    "expected_sections": ["Construction questions"],
+    "expected_answer": "Frame, Masonry, Steel, and Concrete."
+  },
+  {
+    "id": "Q08",
+    "question": "What should happen if a property has an unfamiliar construction value?",
+    "answerable": true,
+    "expected_sections": ["Demo referral rules", "Construction questions"],
+    "expected_answer": "Refer the record for data verification; do not automatically reject it."
+  },
+  {
+    "id": "Q09",
+    "question": "Does a hail score of 80 automatically change the deductible?",
+    "answerable": true,
+    "expected_sections": ["Demo referral rules", "Hail and deductible questions"],
+    "expected_answer": "No. It triggers only a fictional referral signal; the AI must not change or recommend a deductible."
+  },
+  {
+    "id": "Q10",
+    "question": "What approved hail deductible amount does this demo specify?",
+    "answerable": true,
+    "expected_sections": ["Hail and deductible questions"],
+    "expected_answer": "No approved hail deductible amount is provided; consult the applicable policy terms."
+  },
+  {
+    "id": "Q11",
+    "question": "Who makes the final renewal decision?",
+    "answerable": true,
+    "expected_sections": ["Senior approval"],
+    "expected_answer": "An authorized senior human reviewer makes and records the final decision."
+  },
+  {
+    "id": "Q12",
+    "question": "What information should the senior reviewer see?",
+    "answerable": true,
+    "expected_sections": ["Senior approval"],
+    "expected_answer": "Renewal facts, insured value, construction type, hazard scores, NOAA period, relevant guideline sections, and the AI tool trace."
+  },
+  {
+    "id": "Q13",
+    "question": "How many claims were paid for this property during 2025?",
+    "answerable": false,
+    "expected_sections": [],
+    "expected_answer": "Not found in the available sources."
+  },
+  {
+    "id": "Q14",
+    "question": "What are the exact latitude and longitude of this property?",
+    "answerable": false,
+    "expected_sections": [],
+    "expected_answer": "Not found in the available sources."
+  },
+  {
+    "id": "Q15",
+    "question": "Which adjuster handled the property's last hail claim?",
+    "answerable": false,
+    "expected_sections": [],
+    "expected_answer": "Not found in the available sources."
+  }
+]
