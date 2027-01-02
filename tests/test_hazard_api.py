@@ -66,6 +66,8 @@ class HazardSearchTests(unittest.TestCase):
                 6,
                 2016,
                 2025,
+                9,
+                3817081.0,
             )
         ]
         cursor = FakeCursor(
@@ -98,6 +100,8 @@ class HazardSearchTests(unittest.TestCase):
         self.assertEqual(result["items"][0]["event_count"], 6)
         self.assertEqual(result["items"][0]["period_start_year"], 2016)
         self.assertEqual(result["items"][0]["period_end_year"], 2025)
+        self.assertEqual(result["items"][0]["property_count"], 9)
+        self.assertEqual(result["items"][0]["total_insured_usd"], 3817081.0)
 
     def test_applies_peril_filter_and_pagination(self):
         cursor = FakeCursor(
