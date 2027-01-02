@@ -317,35 +317,54 @@ class BackendRouteTests(unittest.TestCase):
 
         self.assertEqual(raised.exception.status_code, 403)
 
-    def test_senior_decision_updates_review_and_audit(self):
+    def test_senior_decision_updates_review_and_audit_for_all_decisions(self):
         decided_at = datetime(2026, 12, 31, tzinfo=timezone.utc)
-        cursor = FakeCursor(
-            fetchone_results=[
-                ("pending_review",),
-                ("approved", decided_at),
-            ]
-        )
-        request = api.ReviewDecisionRequest(
-            decision="approved",
-            note="Reviewed the evidence and approved this demo renewal.",
-        )
 
-        with patch.object(
-            api,
-            "connect_to_database",
-            return_value=FakeConnection(cursor),
-        ):
-            result = api.record_senior_decision(
-                renewal_id="DEMO-REN-0001",
-                review_id=7,
-                request=request,
-                current_user=self.user,
-            )
+        for decision in ("approved", "declined", "referred"):
+            with self.subTest(decision=decision):
+                note = f"Reviewed the evidence and marked {decision}."
+                cursor = FakeCursor(
+                    fetchone_results=[
+                        ("pending_review",),
+                        (decision, decided_at),
+                    ]
+                )
+                request = api.ReviewDecisionRequest(
+                    decision=decision,
+                    note=note,
+                )
 
-        self.assertEqual(result["review_status"], "approved")
-        self.assertEqual(result["decision_note"], request.note)
-        self.assertEqual(result["decided_by"], "demo_senior")
-        self.assertEqual(len(cursor.queries), 4)
+                with patch.object(
+                    api,
+                    "connect_to_database",
+                    return_value=FakeConnection(cursor),
+                ):
+                    result = api.record_senior_decision(
+                        renewal_id="DEMO-REN-0001",
+                        review_id=7,
+                        request=request,
+                        current_user=self.user,
+                    )
+
+                self.assertEqual(result["review_status"], decision)
+                self.assertEqual(result["decision_note"], note)
+                self.assertEqual(result["decided_by"], "demo_senior")
+
+                audit_query, audit_parameters = cursor.queries[-1]
+                self.assertIn("INSERT INTO audit_log", audit_query)
+                self.assertEqual(
+                    audit_parameters[:4],
+                    (
+                        "DEMO-REN-0001",
+                        7,
+                        "senior_decision_recorded",
+                        "demo_senior",
+                    ),
+                )
+                self.assertEqual(
+                    audit_parameters[4].obj,
+                    {"decision": decision, "note": note},
+                )
 
     def test_senior_decision_rejects_already_decided_review(self):
         cursor = FakeCursor(fetchone_results=[("approved",)])
