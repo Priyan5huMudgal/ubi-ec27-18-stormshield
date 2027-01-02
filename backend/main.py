@@ -366,10 +366,21 @@ def search_hazards(
                         h.hazard_score,
                         h.event_count,
                         h.period_start_year,
-                        h.period_end_year
+                        h.period_end_year,
+                        COALESCE(exposure.property_count, 0),
+                        COALESCE(exposure.total_insured_usd, 0)::double precision
                     FROM hazard_scores AS h
                     JOIN counties AS c
                         ON c.county_fips = h.county_fips
+                    LEFT JOIN (
+                        SELECT
+                            county_fips,
+                            COUNT(*) AS property_count,
+                            SUM(sum_insured_usd) AS total_insured_usd
+                        FROM properties
+                        GROUP BY county_fips
+                    ) AS exposure
+                        ON exposure.county_fips = h.county_fips
                     WHERE (
                         %s = ''
                         OR c.county_name ILIKE %s
@@ -422,6 +433,8 @@ def search_hazards(
                 "event_count": row[5],
                 "period_start_year": row[6],
                 "period_end_year": row[7],
+                "property_count": row[8],
+                "total_insured_usd": float(row[9]),
             }
             for row in rows
         ],

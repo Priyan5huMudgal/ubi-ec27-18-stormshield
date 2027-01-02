@@ -838,6 +838,15 @@ function App() {
                         {hazard.peril} · {hazard.event_count} events ·{" "}
                         {hazard.period_start_year}–{hazard.period_end_year}
                       </span>
+                      <span className="hazard-peril">
+                        {Number(hazard.property_count || 0).toLocaleString()} properties ·{" "}
+                        {new Intl.NumberFormat("en-US", {
+                          style: "currency",
+                          currency: "USD",
+                          maximumFractionDigits: 0,
+                        }).format(Number(hazard.total_insured_usd || 0))}{" "}
+                        insured value
+                      </span>
                     </div>
                     <div className="hazard-score">
                       <strong>{hazard.hazard_score.toFixed(1)}</strong>
