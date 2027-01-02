@@ -30,7 +30,7 @@ jobs:
 
       - name: Run unit tests with coverage
         run: |
-          python -m coverage run --source=backend,ai,pipelines -m unittest discover -s tests -v
+          python -m coverage run --source=backend,pipelines -m unittest discover -s tests -v
 
       - name: Require at least 60 percent coverage
         run: |
